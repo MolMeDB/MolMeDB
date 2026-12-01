@@ -137,10 +137,11 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
   }, [isDarkMode]);
 
   return (
-    <div>
+    // amCharts follows the size of its box: the width of the page below xl.
+    <div className="w-full xl:w-auto">
       <div
         id="chartdiv"
-        className="w-[350px] sm:w-[550px] md:w-[600px] h-[300px] sm:h-[400px]"
+        className="mx-auto w-full max-w-[600px] xl:w-[600px] h-[300px] sm:h-[400px]"
       />
     </div>
   );

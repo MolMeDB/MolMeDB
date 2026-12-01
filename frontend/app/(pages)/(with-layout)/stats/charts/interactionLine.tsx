@@ -172,10 +172,11 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
   }, [isDarkMode]);
 
   return (
-    <div>
+    // amCharts follows the size of its box: the width of the page below xl.
+    <div className="w-full xl:w-auto">
       <div
         id="interactionLineRoot"
-        className="w-[350px] sm:w-[550px] md:w-[600px] lg:w-[800px] xl:w-[700px] h-[300px] sm:h-[400px]"
+        className="mx-auto w-full max-w-[800px] xl:w-[700px] h-[300px] sm:h-[400px]"
       ></div>
     </div>
   );

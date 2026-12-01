@@ -14,7 +14,7 @@ export default function SiteFooter() {
               alt="Palacky University Olomouc"
               width={400}
               height={300}
-              className="w-full max-w-72 sm:w-1/2 xl:w-full xl:max-w-none h-auto pb-1"
+              className="w-full max-w-72 sm:w-1/2 sm:max-w-none xl:w-full h-auto pb-1"
             />
             <div className="flex flex-col gap-0 text-sm text-white xl:pl-6 text-semibold">
               <p>Palacky University Olomouc</p>

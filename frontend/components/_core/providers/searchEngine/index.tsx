@@ -29,15 +29,15 @@ import { usePathname } from "next/navigation";
 import { useIsCompactLayout } from "@/components/_core/layout/useIsCompactLayout";
 
 /**
- * The search across MolMeDB: a dialog on a desktop; on a phone (the compact
- * layout) a screen of its own under the bottom bar, which stays in reach.
- */
-/**
  * An onUpdate for motionProps: with it, framer-motion runs the animation
  * itself instead of handing it to the browser.
  */
 function animateFrameByFrame(): void {}
 
+/**
+ * The search across MolMeDB: a dialog on a desktop; on a phone (the compact
+ * layout) a screen of its own under the bottom bar, which stays in reach.
+ */
 export default function SearchEngine({
   isOpenSE = false,
   onClose = () => {},
@@ -240,10 +240,10 @@ export default function SearchEngine({
           ),
         }}
         motionProps={{
-          // Driven frame by frame instead of by the browser: framer-motion
-          // ends a browser-driven fade one frame before it sets the final
-          // opacity, so the page under the search flashes through.
-          onUpdate: animateFrameByFrame,
+          // On a phone, driven frame by frame instead of by the browser:
+          // framer-motion ends a browser-driven fade one frame before it sets
+          // the final opacity, so the page under the search flashes through.
+          onUpdate: isCompact ? animateFrameByFrame : undefined,
           variants: {
             enter: {
               y: isCompact ? 0 : 20,

@@ -15,7 +15,8 @@ export default function BackendUnavailable({
   isCompact = false,
   className,
 }: {
-  onRetry?: () => void;
+  /** A promise it returns ends the spinner; else the message goes away. */
+  onRetry?: () => void | Promise<unknown>;
   isUnexpected?: boolean;
   isCompact?: boolean;
   className?: string;
@@ -23,15 +24,21 @@ export default function BackendUnavailable({
   const [isRetrying, setIsRetrying] = useState(false);
   const Icon = isUnexpected ? MdErrorOutline : MdCloudOff;
 
+  // Until the retry is over, or else until the page goes away (loaded, or
+  // failed again with a new message).
   const retry = () => {
+    setIsRetrying(true);
+
     if (onRetry) {
-      onRetry();
+      const retrying = onRetry();
+
+      if (retrying instanceof Promise) {
+        retrying.finally(() => setIsRetrying(false));
+      }
 
       return;
     }
 
-    // Until the page goes away.
-    setIsRetrying(true);
     window.location.reload();
   };
 

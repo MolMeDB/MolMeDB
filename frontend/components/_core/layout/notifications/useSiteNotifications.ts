@@ -43,6 +43,10 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
   // late, or one sent before the notifications were marked as read or
   // cleared, would show an outdated count.
   const latestRequest = useRef(0);
+  // A change (clear all, mark as read) is taken back when it fails, unless
+  // a newer change or a successful load has shown other notifications since.
+  const latestChange = useRef(0);
+  const successfulLoads = useRef(0);
 
   const loadNotifications = useCallback(async () => {
     const request = ++latestRequest.current;
@@ -62,6 +66,7 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
       const json = (await response.json()) as NotificationsResponse;
 
       if (request === latestRequest.current) {
+        successfulLoads.current++;
         setNotifications(json.data ?? []);
         setUnreadCount(json.meta?.unread_count ?? 0);
       }
@@ -105,7 +110,10 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
   ): Promise<void> {
     const previousNotifications = notifications;
     const previousUnreadCount = unreadCount;
-    const change = ++latestRequest.current;
+    const change = ++latestChange.current;
+    const loadsBefore = successfulLoads.current;
+    // A load sent before the change would answer with the old state.
+    latestRequest.current++;
     let isDone = false;
 
     try {
@@ -114,7 +122,11 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
       isDone = false;
     }
 
-    if (!isDone && change === latestRequest.current) {
+    if (
+      !isDone &&
+      change === latestChange.current &&
+      loadsBefore === successfulLoads.current
+    ) {
       setNotifications(previousNotifications);
       setUnreadCount(previousUnreadCount);
     }

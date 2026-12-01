@@ -160,6 +160,7 @@ export default function MobileBottomNav(props: {
       */}
       <div
         aria-hidden
+        data-sheet-backdrop
         className={`fixed inset-0 z-[45] bg-overlay/50 transition-opacity duration-200 motion-reduce:transition-none lg:hidden ${openSheet ? "opacity-100" : "pointer-events-none opacity-0"}`}
       />
 

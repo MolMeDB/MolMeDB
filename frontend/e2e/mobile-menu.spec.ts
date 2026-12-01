@@ -20,6 +20,43 @@ function bottomBar(page: Page) {
   return page.getByRole("navigation", { name: "Main menu" });
 }
 
+/**
+ * How many fades the browser ran while a tab of the bar opened its dialog.
+ * framer-motion ends such a fade one frame before it sets the final
+ * opacity, so the page flashes; the fades must run frame by frame instead
+ * (or as CSS transitions, which end cleanly).
+ */
+async function browserFadesWhileOpening(
+  page: Page,
+  tab: string,
+): Promise<number> {
+  await expect(bottomBar(page)).toBeVisible();
+
+  return page.evaluate(async (tab) => {
+    const button = [
+      ...document.querySelectorAll("[data-mobile-bottom-nav] button"),
+    ].find((candidate) => candidate.textContent?.includes(tab)) as HTMLElement;
+    const fades = new Set<Animation>();
+
+    button.click();
+    for (let frame = 0; frame < 30; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      for (const animation of document.getAnimations()) {
+        const isBrowserFade =
+          animation.constructor === Animation &&
+          (animation.effect as KeyframeEffect)
+            .getKeyframes()
+            .some((keyframe) => "opacity" in keyframe);
+        if (isBrowserFade) {
+          fades.add(animation);
+        }
+      }
+    }
+
+    return fades.size;
+  }, tab);
+}
+
 test.describe("the menu on a phone", () => {
   test.use({ viewport: phone });
 
@@ -62,6 +99,13 @@ test.describe("the menu on a phone", () => {
     await expect(
       page.getByRole("dialog").getByPlaceholder(/Name, identifier/),
     ).toBeVisible();
+  });
+
+  test("opens a sheet without a flash", async ({ page }) => {
+    await page.goto("/stats");
+
+    expect(await browserFadesWhileOpening(page, "More")).toBe(0);
+    await expect(page.getByRole("dialog")).toBeVisible();
   });
 
   test("closes a sheet when the dimmed page is tapped", async ({ page }) => {
@@ -169,6 +213,13 @@ test.describe("the search on a phone", () => {
     await search.click();
     await expect(searchScreen(page)).toBeHidden();
     await expect(search).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("opens without a flash", async ({ page }) => {
+    await page.goto("/stats");
+
+    expect(await browserFadesWhileOpening(page, "Search")).toBe(0);
+    await expect(searchScreen(page)).toBeVisible();
   });
 
   test("gives way to another tab", async ({ page }) => {
@@ -304,5 +355,21 @@ test.describe("the footer on a mid-sized screen", () => {
       .getByRole("img", { name: "Palacky University Olomouc" })
       .boundingBox())!;
     expect(logo.width).toBeLessThanOrEqual(300);
+  });
+});
+
+test.describe("the footer on a small desktop", () => {
+  test.use({ viewport: { width: 1100, height: 900 } });
+
+  test("keeps the university logo beside the address as before", async ({
+    page,
+  }) => {
+    await page.goto("/stats");
+
+    const logo = (await page
+      .locator("footer")
+      .getByRole("img", { name: "Palacky University Olomouc" })
+      .boundingBox())!;
+    expect(logo.width).toBeGreaterThan(400);
   });
 });

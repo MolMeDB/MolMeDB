@@ -122,6 +122,10 @@ test.describe("with the backend unreachable", () => {
     await page.getByRole("button", { name: "Try again" }).click();
     await retried;
     await expectMessageInSite(page);
+    // A new message, not one still waiting.
+    await expect(
+      page.getByRole("button", { name: "Try again" }),
+    ).not.toHaveAttribute("data-loading");
 
     expect(pageErrors).toEqual([]);
   });

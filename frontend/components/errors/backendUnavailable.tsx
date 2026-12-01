@@ -47,7 +47,7 @@ export default function BackendUnavailable({
     >
       <div
         className={cn(
-          "flex items-center justify-center rounded-full bg-primary-50 text-primary dark:bg-primary-900/30 dark:text-primary-400",
+          "flex items-center justify-center rounded-full bg-primary-50 text-primary dark:bg-primary-900/30 dark:text-white",
           isCompact ? "h-12 w-12" : "h-20 w-20",
         )}
       >

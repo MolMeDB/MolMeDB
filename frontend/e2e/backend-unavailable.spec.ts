@@ -170,3 +170,35 @@ test.describe("with the backend failing", () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+test.describe("with the backend unreachable on a phone", () => {
+  test.use({ baseURL: UNREACHABLE_URL, viewport: { width: 390, height: 844 } });
+
+  // Inside the layout of the site, and outside it (its own error.tsx).
+  for (const path of ["/browse/membranes", "/verify-email/1/e2e-hash"]) {
+    test(`${path} keeps the bottom bar clear of the message`, async ({
+      page,
+    }) => {
+      const pageErrors = await collectPageErrors(page);
+
+      await page.goto(path);
+      await expectMessageInSite(page);
+
+      const bar = page.getByRole("navigation", { name: "Main menu" });
+      await expect(bar).toBeVisible();
+      const barBox = (await bar.boundingBox())!;
+      const retry = (await page
+        .getByRole("button", { name: "Try again" })
+        .boundingBox())!;
+      expect(retry.y + retry.height).toBeLessThanOrEqual(barBox.y);
+
+      // The bar still leads on while the backend is down.
+      await bar.getByRole("button", { name: "More" }).click();
+      await expect(
+        page.getByRole("dialog").getByRole("link", { name: "Documentation" }),
+      ).toBeVisible();
+
+      expect(pageErrors).toEqual([]);
+    });
+  }
+});

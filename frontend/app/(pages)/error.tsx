@@ -11,10 +11,11 @@ import PageErrorContent from "@/components/errors/pageErrorContent";
  */
 export default function PageError({
   error,
-  retry,
+  unstable_retry: retry,
 }: {
   error: unknown;
-  retry: () => void;
+  /** Fetches the failed page again and renders it anew. */
+  unstable_retry: () => void;
 }) {
   return (
     <Site>

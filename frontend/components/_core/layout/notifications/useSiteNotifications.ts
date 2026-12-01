@@ -96,15 +96,40 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
     }
   }, [pathname, isEnabled, loadNotifications]);
 
+  /**
+   * Shows the change at once and takes it back when the backend did not
+   * make it (unreachable, or the phone offline).
+   */
+  async function changeOptimistically(
+    request: () => Promise<Response>,
+  ): Promise<void> {
+    const previousNotifications = notifications;
+    const previousUnreadCount = unreadCount;
+    const change = ++latestRequest.current;
+    let isDone = false;
+
+    try {
+      isDone = (await request()).ok;
+    } catch {
+      isDone = false;
+    }
+
+    if (!isDone && change === latestRequest.current) {
+      setNotifications(previousNotifications);
+      setUnreadCount(previousUnreadCount);
+    }
+  }
+
   async function clearAll() {
-    latestRequest.current++;
     setIsLoading(false);
     setIsClearing(true);
     setNotifications([]);
     setUnreadCount(0);
 
     try {
-      await fetch("/api/notifications/clear", { method: "DELETE" });
+      await changeOptimistically(() =>
+        fetch("/api/notifications/clear", { method: "DELETE" }),
+      );
     } finally {
       setIsClearing(false);
     }
@@ -115,7 +140,6 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
       return;
     }
 
-    latestRequest.current++;
     setIsLoading(false);
     setUnreadCount(0);
     setNotifications((current) =>
@@ -125,12 +149,14 @@ export function useSiteNotifications(isEnabled: boolean): SiteNotifications {
       })),
     );
 
-    await fetch("/api/notifications/read", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-      },
-    });
+    await changeOptimistically(() =>
+      fetch("/api/notifications/read", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+        },
+      }),
+    );
   }
 
   return {

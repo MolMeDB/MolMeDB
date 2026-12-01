@@ -137,7 +137,7 @@ export default function LoginForm(props: { defaultEmail?: string; redirectTo?: s
               name="remember"
               className="h-4 w-4 text-primary border-gray-300 rounded focus:ring-primary"
             />
-            <label htmlFor="remember" className="text-sm text-gray-600">
+            <label htmlFor="remember" className="text-sm text-foreground-600">
               Keep logged in
             </label>
           </div>
@@ -157,7 +157,7 @@ export default function LoginForm(props: { defaultEmail?: string; redirectTo?: s
         >
           Login
         </Button>
-        <p className="text-sm text-gray-600 mt-4 text-center">
+        <p className="text-sm text-foreground-600 mt-4 text-center">
           Don&apos;t have an account?{" "}
           <a
             href="/register"

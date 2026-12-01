@@ -47,6 +47,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
   The deployment that brings this still waits once: the container it
   replaces was created without the init process (#56).
 
+### Security
+
+- Filament 5.12.3 closes its advisories on the administration: authorization
+  of mounted actions, hidden pivot attributes, RichEditor scripts and
+  attachments, email verification, login input and export formulas. Its
+  stricter validation needed the computed charge and pH range of a
+  structure to be numeric fields (#64).
+- cross-spawn 7.1.2 replaces 7.0.6 (critical, GHSA-ghv9-86vm-4v8m) in the
+  build tools of the frontend and of the administration assets (#64).
+
 ## [1.4.0] - 2026-11-27
 
 ### Added

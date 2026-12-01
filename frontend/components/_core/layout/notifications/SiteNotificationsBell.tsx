@@ -11,91 +11,18 @@ import {
   Tooltip,
 } from "@heroui/react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
 import { FiBell, FiTrash2 } from "react-icons/fi";
 import { htmlToText } from "@/utils/htmlToText";
+import type { SiteNotifications } from "./useSiteNotifications";
 
-type UserNotification = {
-  id: number;
-  state: "new" | "read";
-  title: string;
-  body: string;
-  created_at?: string | null;
-  read_at?: string | null;
-};
-
-type NotificationsResponse = {
-  data?: UserNotification[];
-  meta?: {
-    unread_count?: number;
-  };
-};
-
-export default function SiteNotificationsBell() {
-  const [notifications, setNotifications] = useState<UserNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isClearing, setIsClearing] = useState(false);
-
-  const loadNotifications = useCallback(async () => {
-    setIsLoading(true);
-
-    try {
-      const response = await fetch("/api/notifications", {
-        headers: {
-          Accept: "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        return;
-      }
-
-      const json = (await response.json()) as NotificationsResponse;
-      setNotifications(json.data ?? []);
-      setUnreadCount(json.meta?.unread_count ?? 0);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadNotifications();
-  }, [loadNotifications]);
-
-  async function clearAll() {
-    setIsClearing(true);
-    setNotifications([]);
-    setUnreadCount(0);
-
-    try {
-      await fetch("/api/notifications/clear", { method: "DELETE" });
-    } finally {
-      setIsClearing(false);
-    }
-  }
-
-  async function markAsRead() {
-    if (unreadCount === 0) {
-      return;
-    }
-
-    setUnreadCount(0);
-    setNotifications((current) =>
-      current.map((notification) => ({
-        ...notification,
-        state: "read",
-      })),
-    );
-
-    await fetch("/api/notifications/read", {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-      },
-    });
-  }
-
+export default function SiteNotificationsBell({
+  notifications,
+  unreadCount,
+  isLoading,
+  isClearing,
+  clearAll,
+  markAsRead,
+}: SiteNotifications) {
   return (
     <Dropdown
       placement="bottom-end"
@@ -126,7 +53,9 @@ export default function SiteNotificationsBell() {
         aria-label="Notifications"
         className="w-80 p-0"
         classNames={{ list: "max-h-96 overflow-y-auto" }}
-        emptyContent={isLoading ? "Loading notifications..." : "No notifications"}
+        emptyContent={
+          isLoading ? "Loading notifications..." : "No notifications"
+        }
         disabledKeys={["loading", "header"]}
         topContent={
           <div className="flex items-center justify-between px-3 py-2 border-b border-divider">
@@ -164,7 +93,11 @@ export default function SiteNotificationsBell() {
               key={notification.id}
               textValue={notification.title}
               href={`/account/notifications/${notification.id}`}
-              className={notification.state === "new" ? "bg-primary-50 dark:bg-primary-900/20" : ""}
+              className={
+                notification.state === "new"
+                  ? "bg-primary-50 dark:bg-primary-900/20"
+                  : ""
+              }
             >
               <div className="flex flex-col gap-1 whitespace-normal py-1">
                 <div className="text-sm font-semibold">

@@ -47,7 +47,7 @@ export default function RecentSearchList(props: {
       </div>
 
       {recentSearches.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default-300 bg-default-50 px-8 py-10 text-center dark:bg-background-dark-2">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default-300 bg-default-50 px-6 py-6 text-center lg:px-8 lg:py-10 dark:bg-background-dark-2">
           <div />
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-default-100 text-foreground-500">
             <MdOutlineSearchOff size={22} />

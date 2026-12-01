@@ -6,12 +6,14 @@ import ICategory from "@/lib/api/admin/interfaces/Category";
 
 export const revalidate = 3600;
 import { getViewData } from "@/lib/api/frontend";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
 import SectionWrapper from "./section/Wrapper";
 import SafeRenderer from "@/components/errors/safeRender";
 
 export default async function BrowseProteinsPage() {
-  const categories: ICategory[] = (await getViewData(`/protein/categories`))
-    ?.data?.data;
+  const response = await getViewData(`/protein/categories`);
+  assertBackendAnswered(response, "/protein/categories");
+  const categories: ICategory[] = response.data?.data;
 
   return (
     <>

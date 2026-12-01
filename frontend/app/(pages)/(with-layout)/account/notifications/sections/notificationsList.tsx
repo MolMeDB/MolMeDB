@@ -1,6 +1,8 @@
 "use client";
 
 import { getJson } from "@/lib/api/admin";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import { useHandle401 } from "@/lib/api/admin/redirections";
 import { htmlToText } from "@/utils/htmlToText";
 import { Card, CardBody, Spinner } from "@heroui/react";
@@ -17,6 +19,7 @@ export default function NotificationsList() {
     UserNotificationSummary[] | null
   >(null);
   const [failed, setFailed] = useState(false);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const handle401 = useHandle401();
 
   useEffect(() => {
@@ -30,12 +33,17 @@ export default function NotificationsList() {
       } else if (response?.code === 401) {
         handle401();
       } else {
+        setIsBackendUnavailable(isBackendUnavailableResponse(response));
         setFailed(true);
       }
     })();
     // Loads once: handle401 is a new function on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (isBackendUnavailable) {
+    return <BackendUnavailable isCompact />;
+  }
 
   if (failed) {
     return (

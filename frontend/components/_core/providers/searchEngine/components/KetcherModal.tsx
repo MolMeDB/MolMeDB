@@ -88,6 +88,7 @@ export default function KetcherModal(props: {
 
   return (
     <Modal
+      data-structure-editor
       backdrop="opaque"
       isDismissable={false}
       isOpen={props.isOpen}

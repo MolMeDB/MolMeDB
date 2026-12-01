@@ -1,4 +1,8 @@
 import { get } from "@/lib/api/admin";
+import {
+  BACKEND_UNAVAILABLE_STATUS,
+  isBackendUnavailableError,
+} from "@/lib/api/backendAvailability";
 
 export async function GET(request: Request) {
   const path = request.headers?.get("Forward-To");
@@ -21,8 +25,19 @@ export async function GET(request: Request) {
 
   console.log("Request To", path, searchParams.toString());
 
-  return get(
-    `/api${path.startsWith("/") ? path : "/" + path}`,
-    searchParams.toString()
-  );
+  try {
+    return await get(
+      `/api${path.startsWith("/") ? path : "/" + path}`,
+      searchParams.toString()
+    );
+  } catch (e) {
+    if (!isBackendUnavailableError(e)) {
+      throw e;
+    }
+
+    return Response.json(
+      { message: "The database is not available right now." },
+      { status: BACKEND_UNAVAILABLE_STATUS },
+    );
+  }
 }

@@ -45,3 +45,29 @@ test.describe("login", () => {
     await expect(page).not.toHaveURL(/evil\.example\.test/);
   });
 });
+
+for (const viewport of [
+  { name: "phone", width: 390, height: 844 },
+  { name: "desktop", width: 1280, height: 800 },
+]) {
+  test.describe(`the login form on a ${viewport.name}`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+    test("keeps the way home inside its card", async ({ page }) => {
+      await page.goto("/login");
+
+      const card = (await page
+        .getByRole("main")
+        .locator("> div")
+        .boundingBox())!;
+      const home = (await page
+        .getByRole("link", { name: "← Home" })
+        .boundingBox())!;
+
+      expect(home.y).toBeGreaterThanOrEqual(card.y + 8);
+      expect(home.x).toBeGreaterThanOrEqual(card.x + 8);
+      expect(card.x).toBeGreaterThanOrEqual(0);
+      expect(card.x + card.width).toBeLessThanOrEqual(viewport.width);
+    });
+  });
+}

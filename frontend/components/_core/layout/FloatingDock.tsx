@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CSSProperties,
   createContext,
   ReactNode,
   useContext,
@@ -16,9 +17,25 @@ const EDGE_MARGIN = 16;
 const DRAG_THRESHOLD = 4;
 // Widest panel (FeedbackWidget, 360px) plus a comfortable margin. Below this
 // much room on the left, panels flip to open rightwards instead of overflowing.
+// A phone has room on neither side: there the panels span the screen above
+// the dock (PHONE_PANEL_CLASS_NAME).
 const PANEL_FLIP_THRESHOLD = 380;
 
 type DockAlign = "left" | "right";
+
+/**
+ * The bottom edge of the dock, above the bottom bar of a phone where there is
+ * one (globals.css).
+ */
+const DOCK_BOTTOM =
+  "var(--floating-dock-bottom, max(16px, env(safe-area-inset-bottom)))";
+
+/**
+ * A panel of the dock on a phone (below `sm`): across the screen, 12px above
+ * the 48px buttons of the dock, so it never opens past an edge.
+ */
+export const PHONE_PANEL_CLASS_NAME =
+  "max-sm:fixed max-sm:inset-x-4 max-sm:bottom-[calc(var(--floating-dock-panel-bottom)+3.75rem)] max-sm:w-auto max-sm:max-w-none max-sm:origin-bottom";
 
 const DockAlignContext = createContext<DockAlign>("right");
 
@@ -38,6 +55,7 @@ export default function FloatingDock({ children }: { children: ReactNode }) {
 
   const [rightOffset, setRightOffset] = useState(EDGE_MARGIN);
   const [viewportWidth, setViewportWidth] = useState(0);
+  const [align, setAlign] = useState<DockAlign>("left");
 
   function clampRightOffset(value: number): number {
     const width = dockRef.current?.offsetWidth ?? 0;
@@ -114,20 +132,28 @@ export default function FloatingDock({ children }: { children: ReactNode }) {
     dragState.current = null;
   }
 
-  const dockWidth = dockRef.current?.offsetWidth ?? 0;
-  const x = viewportWidth - dockWidth - rightOffset;
-  const align: DockAlign = x < PANEL_FLIP_THRESHOLD ? "left" : "right";
+  // The width of the dock is known only once it is drawn.
+  useEffect(() => {
+    const dockWidth = dockRef.current?.offsetWidth ?? 0;
+    const x = viewportWidth - dockWidth - rightOffset;
+
+    setAlign(x < PANEL_FLIP_THRESHOLD ? "left" : "right");
+  }, [viewportWidth, rightOffset]);
 
   return (
     <div
       ref={dockRef}
+      data-floating-dock
       className="pointer-events-none flex items-end gap-2"
-      style={{
-        bottom: "max(16px, env(safe-area-inset-bottom))",
-        position: "fixed",
-        right: rightOffset,
-        zIndex: 1000,
-      }}
+      style={
+        {
+          "--floating-dock-panel-bottom": DOCK_BOTTOM,
+          bottom: DOCK_BOTTOM,
+          position: "fixed",
+          right: rightOffset,
+          zIndex: 1000,
+        } as CSSProperties
+      }
     >
       <DockAlignContext.Provider value={align}>
         {children}

@@ -17,7 +17,7 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
     setIsDarkMode(darkModeMedia.matches);
 
     // poslouchání změny
-    const handler = (e: any) => {
+    const handler = (e: MediaQueryListEvent) => {
       setIsDarkMode(e.matches);
     };
     darkModeMedia.addEventListener("change", handler);
@@ -30,8 +30,12 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
   useEffect(() => {
     if (isDarkMode === null) return;
 
-    if (props.data.data.length > 0) {
-      var root = am5.Root.new("interactionLineRoot");
+    const root =
+      props.data.data.length > 0
+        ? am5.Root.new("interactionLineRoot")
+        : undefined;
+
+    if (root) {
 
       const myTheme = am5.Theme.new(root);
 
@@ -48,7 +52,7 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
         ...(isDarkMode ? [am5themes_Dark.new(root)] : []),
       ]);
 
-      var chart = root.container.children.push(
+      const chart = root.container.children.push(
         am5xy.XYChart.new(root, {
           panX: false,
           panY: false,
@@ -58,7 +62,7 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
         })
       );
 
-      let cursor = chart.set(
+      const cursor = chart.set(
         "cursor",
         am5xy.XYCursor.new(root, {
           behavior: "zoomX",
@@ -66,7 +70,7 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
       );
       cursor.lineY.set("visible", false);
 
-      let xAxis = chart.xAxes.push(
+      const xAxis = chart.xAxes.push(
         am5xy.GaplessDateAxis.new(root, {
           maxDeviation: 0,
           groupData: false,
@@ -103,13 +107,13 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
         markUnitChange: true,
       });
 
-      let yAxis = chart.yAxes.push(
+      const yAxis = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
           renderer: am5xy.AxisRendererY.new(root, {}),
         })
       );
 
-      let seriesSubstances = chart.series.push(
+      const seriesSubstances = chart.series.push(
         am5xy.ColumnSeries.new(root, {
           name: "Substances per month",
           xAxis: xAxis,
@@ -125,7 +129,7 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
 
       const color = chart.get("colors")!.getIndex(7);
 
-      let seriesInteractions = chart.series.push(
+      const seriesInteractions = chart.series.push(
         am5xy.LineSeries.new(root, {
           name: "Interactions per month",
           xAxis: xAxis,
@@ -172,10 +176,11 @@ export default function InteractionLine(props: { data: ILineChartSetting }) {
   }, [isDarkMode]);
 
   return (
-    <div>
+    // amCharts follows the size of its box: the width of the page below xl.
+    <div className="w-full xl:w-auto">
       <div
         id="interactionLineRoot"
-        className="w-[350px] sm:w-[550px] md:w-[600px] lg:w-[800px] xl:w-[700px] h-[300px] sm:h-[400px]"
+        className="mx-auto w-full max-w-[800px] xl:w-[700px] h-[300px] sm:h-[400px]"
       ></div>
     </div>
   );

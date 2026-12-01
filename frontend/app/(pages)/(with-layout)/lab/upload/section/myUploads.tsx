@@ -17,6 +17,8 @@ import {
   Tooltip,
 } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 
 type ConfigureState = {
   isOpen: boolean;
@@ -60,6 +62,7 @@ export default function MyUploadsList(props: {
   reloadKey: number;
 }) {
   const [myUploads, setMyUploads] = useState<IUploadQueue[]>([]);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [uploadsPage, setUploadsPage] = useState(1);
   const [uploadsMeta, setUploadsMeta] = useState<UploadsPaginationMeta | null>(
     null,
@@ -308,6 +311,8 @@ export default function MyUploadsList(props: {
       if (response?.code === 401) {
         handle401();
       }
+
+      setIsBackendUnavailable(isBackendUnavailableResponse(response));
 
       if (response?.code === 200) {
         setMyUploads(response.data?.data ?? []);
@@ -717,7 +722,10 @@ export default function MyUploadsList(props: {
           </Button>
         </div>
 
-        {myUploads.length === 0 ? (
+        {isBackendUnavailable ? (
+          // Refreshes on its own too, like the list.
+          <BackendUnavailable isCompact onRetry={() => loadMyUploads()} />
+        ) : myUploads.length === 0 ? (
           <p className="text-sm text-foreground-500">
             No uploads found for your account yet.
           </p>

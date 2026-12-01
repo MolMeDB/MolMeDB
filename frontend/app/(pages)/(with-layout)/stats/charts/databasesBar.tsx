@@ -16,7 +16,7 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
     setIsDarkMode(darkModeMedia.matches);
 
     // poslouchání změny
-    const handler = (e: any) => {
+    const handler = (e: MediaQueryListEvent) => {
       setIsDarkMode(e.matches);
     };
     darkModeMedia.addEventListener("change", handler);
@@ -29,14 +29,14 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
   useEffect(() => {
     if (isDarkMode === null) return;
 
-    let root = am5.Root.new("chartdiv");
+    const root = am5.Root.new("chartdiv");
 
     root.setThemes([
       am5themes_Animated.new(root),
       ...(isDarkMode ? [am5themes_Dark.new(root)] : []),
     ]);
 
-    var chart = root.container.children.push(
+    const chart = root.container.children.push(
       am5xy.XYChart.new(root, {
         panX: false,
         panY: false,
@@ -51,7 +51,7 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
 
     // Define data
 
-    let yRenderer = am5xy.AxisRendererY.new(root, {
+    const yRenderer = am5xy.AxisRendererY.new(root, {
       minGridDistance: 30,
       minorGridEnabled: true,
     });
@@ -59,7 +59,7 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
     yRenderer.grid.template.set("location", 1);
 
     // Create Y-axis
-    let yAxis = chart.yAxes.push(
+    const yAxis = chart.yAxes.push(
       am5xy.CategoryAxis.new(root, {
         maxDeviation: 0,
         categoryField: "name",
@@ -68,7 +68,7 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
       })
     );
 
-    let xAxis = chart.xAxes.push(
+    const xAxis = chart.xAxes.push(
       am5xy.ValueAxis.new(root, {
         maxDeviation: 0,
         min: 0,
@@ -85,7 +85,7 @@ export default function DatabaseBar(props: { data: IBarChartSetting }) {
 
     // xAxis.data.setAll(data);
 
-    let series = chart.series.push(
+    const series = chart.series.push(
       am5xy.ColumnSeries.new(root, {
         name: "Database",
         xAxis: xAxis,

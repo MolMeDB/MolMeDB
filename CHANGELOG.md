@@ -39,6 +39,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   mid-sized screen (#64).
 - The chart of interactions no longer runs off a desktop 1280 to 1407px
   wide (#64).
+- The logo of the login, registration and password pages no longer fills
+  the card of a phone or a mid-sized screen (#68).
 - Notifications cleared or marked as read while the backend fails come back
   instead of looking done (#64).
 - A deployment no longer waits five minutes for the old RDKit container:

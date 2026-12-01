@@ -81,7 +81,7 @@ export default async function LoginPage({ searchParams }: PageProps) {
 function Main(props: { user?: UserSession; defaultEmail?: string; redirectTo?: string}) {
   return (
     <main className="px-4 py-8 sm:p-8 lg:p-20 mt-12 max-h-screen max-w-screen-lg w-full mx-auto flex-1 flex flex-col justify-center items-center">
-      <div className="max-h-[800px] max-w-[1200px] shadow-2xl rounded-xl bg-white dark:bg-background-dark flex flex-col lg:flex-row">
+      <div className="max-h-[800px] w-full max-w-[34.5rem] shadow-2xl rounded-xl bg-white dark:bg-background-dark flex flex-col lg:flex-row">
         <div className="h-full lg:w-full px-6 pt-5 pb-8 sm:px-10 sm:pt-6 sm:pb-10 lg:px-4 lg:pt-6 lg:pb-16 rounded-xl flex flex-col justify-between items-center gap-4">
           <div className="w-full flex flex-start">
             <Link href="/" className="text-sm text-primary hover:underline">
@@ -99,7 +99,7 @@ function Main(props: { user?: UserSession; defaultEmail?: string; redirectTo?: s
                 width={0}
                 height={0}
                 sizes="100vw"
-                className="w-5/6 sm:w-4/6 md:w-1/3 dark:hidden"
+                className="w-2/3 max-w-52 md:w-1/3 md:max-w-none dark:hidden"
               />
               <Image
                 src="/assets/layout/logo/molmedb-white.svg"
@@ -108,7 +108,7 @@ function Main(props: { user?: UserSession; defaultEmail?: string; redirectTo?: s
                 width={0}
                 height={0}
                 sizes="100vw"
-                className="w-5/6 sm:w-4/6 md:w-1/3 hidden dark:block"
+                className="w-2/3 max-w-52 md:w-1/3 md:max-w-none hidden dark:block"
               />
               <h2 className="font-semibold text-3xl">Welcome back</h2>
               <div className="flex flex-col justify-center items-center text-sm text-foreground/70">

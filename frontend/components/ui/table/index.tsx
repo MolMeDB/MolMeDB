@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import IUiTableColumn from "./interface/columns";
 import { useAsyncList } from "@react-stately/data";
 import { getJson } from "@/lib/api/admin";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import FilteredResponse from "@/lib/api/admin/interfaces/http/FilteredResponse";
 import {
   addToast,
@@ -54,9 +56,13 @@ type UiTableFilter =
 
 type UiTableFilterValues = Record<string, string | Set<string>>;
 
-function getValueByPath(obj: any, path: string): any {
-  return path.split(".").reduce((acc, key) => {
-    return acc && acc[key] !== undefined ? acc[key] : undefined;
+function getValueByPath(obj: unknown, path: string): unknown {
+  return path.split(".").reduce<unknown>((acc, key) => {
+    if (acc !== null && typeof acc === "object" && key in acc) {
+      return (acc as Record<string, unknown>)[key];
+    }
+
+    return undefined;
   }, obj);
 }
 
@@ -73,7 +79,7 @@ export default function UiTable<TData>(props: {
   "aria-label"?: string;
   apiUrl: string;
   apiParams?: {
-    [key: string]: any;
+    [key: string]: unknown;
   };
   columns: IUiTableColumn<TData>[];
   itemKey: keyof TData;
@@ -89,6 +95,7 @@ export default function UiTable<TData>(props: {
 }) {
   const [hideEmptyCols, setHideEmptyCols] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [page, setPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [items, setItems] = useState<TData[]>([]);
@@ -111,7 +118,7 @@ export default function UiTable<TData>(props: {
 
   const handle401 = useHandle401();
 
-  let list = useAsyncList({
+  const list = useAsyncList({
     async load() {
       try {
         setIsLoading(true);
@@ -136,6 +143,7 @@ export default function UiTable<TData>(props: {
         }
 
         if (response?.code === 200 && response.data) {
+          setIsBackendUnavailable(false);
           const fr: FilteredResponse<TData> = response.data;
           setTotalItems(fr.meta.total);
           props.onTotalItemsChange?.(fr.meta.total);
@@ -145,7 +153,15 @@ export default function UiTable<TData>(props: {
           return {
             items: fr.data,
           };
+        } else if (isBackendUnavailableResponse(response)) {
+          // Said in the table itself, with a way to try again.
+          setIsBackendUnavailable(true);
+          setItems([]);
+          setIsLoading(false);
+          props.onTotalItemsChange?.(0);
+          return { items: [] };
         } else {
+          setIsBackendUnavailable(false);
           addToast({
             title: "Error",
             description: "Failed to load table data. Please, try again.",
@@ -184,7 +200,7 @@ export default function UiTable<TData>(props: {
     return props.columns.filter((column) => {
       if (!column.isHideable) return true;
 
-      return items.some((item: any) => {
+      return items.some((item) => {
         const value = getValueByPath(item, column.key.toString());
         return value !== undefined && value !== null;
       });
@@ -330,6 +346,211 @@ export default function UiTable<TData>(props: {
     return () => window.clearInterval(id);
   }, [props.refreshInterval]);
 
+  const topContent = (
+    <div className="flex flex-col gap-4">
+      {(props.hasSearch || hasFilters) && (
+        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center w-full h-full">
+          {props.hasSearch && (
+            <div className="w-full md:w-1/2">
+              <Input
+                className="w-full"
+                placeholder={props.searchPlaceholder ?? "Search..."}
+                startContent={<MdSearch />}
+                value={query}
+                onValueChange={onSearchChange}
+                endContent={
+                  <Chip
+                    size="sm"
+                    color="default"
+                    onClick={() => {
+                      if (page !== 1) setPage(1);
+                      else {
+                        list.reload();
+                      }
+                    }}
+                  >
+                    <MdSearch />
+                  </Chip>
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    if (page !== 1) setPage(1);
+                    else {
+                      list.reload();
+                    }
+                  }
+                }}
+              />
+            </div>
+          )}
+          {props.filters?.map((filter) => {
+            const param = filter.param ?? filter.key;
+
+            if (filter.type === "text") {
+              return (
+                <Input
+                  key={filter.key}
+                  className="w-full md:w-72"
+                  label={filter.label}
+                  placeholder={filter.placeholder ?? "Search..."}
+                  startContent={<MdSearch />}
+                  value={
+                    pendingTextFilters[param] ??
+                    (typeof filterValues[param] === "string"
+                      ? filterValues[param]
+                      : "")
+                  }
+                  onValueChange={(value) =>
+                    updateTextFilterValue(filter, value)
+                  }
+                  endContent={
+                    pendingTextFilters[param] !== undefined ? (
+                      <CircularProgress
+                        aria-label="Search debounce progress"
+                        color="success"
+                        disableAnimation
+                        isIndeterminate={false}
+                        maxValue={100}
+                        minValue={0}
+                        size="sm"
+                        strokeWidth={4}
+                        value={textFilterProgress[param] ?? 100}
+                        classNames={{
+                          base: "h-4 w-4",
+                          svg: "h-4 w-4",
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
+              );
+            }
+
+            const selectedKeys =
+              filterValues[param] instanceof Set
+                ? (filterValues[param] as Set<string>)
+                : new Set<string>();
+
+            return (
+              <Select
+                key={filter.key}
+                className="w-full md:w-64"
+                label={filter.label}
+                placeholder={filter.placeholder ?? "Select..."}
+                selectionMode={filter.multiple ? "multiple" : "single"}
+                selectedKeys={selectedKeys}
+                onSelectionChange={(keys) => {
+                  if (keys === "all") {
+                    updateFilterValue(
+                      filter,
+                      new Set(
+                        filter.options.map((option) =>
+                          option.value.toString(),
+                        ),
+                      ),
+                    );
+
+                    return;
+                  }
+
+                  updateFilterValue(
+                    filter,
+                    new Set(Array.from(keys).map((key) => key.toString())),
+                  );
+                }}
+              >
+                {filter.options.map((option) => (
+                  <SelectItem
+                    key={option.value.toString()}
+                    textValue={option.label}
+                  >
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </Select>
+            );
+          })}
+          {hasFilters && (
+            <Button
+              size="sm"
+              variant="flat"
+              onPress={clearFilters}
+              color="warning"
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="flex flex-row justify-between items-center text-foreground/60 text-sm">
+        <div>Total: {totalItems}</div>
+        <div className="flex items-center gap-3">
+          {tableColumns.some((c) => c.isHideable === true) && (
+            <Switch
+              defaultSelected={hideEmptyCols}
+              color="primary"
+              size="sm"
+              onChange={(e) => setHideEmptyCols(e.target.checked)}
+              thumbIcon={({ isSelected, className }) =>
+                isSelected ? (
+                  <FaEyeSlash className={className} />
+                ) : (
+                  <FaEye className={className} />
+                )
+              }
+              classNames={{
+                label: "text-sm text-foreground/60",
+              }}
+            >
+              Hide empty columns
+            </Switch>
+          )}
+          {props.refreshInterval && (
+            <Tooltip
+              content={`Auto-refresh every ${props.refreshInterval}s`}
+              placement="left"
+            >
+              <div className="flex items-center gap-1.5 cursor-default select-none">
+                <CircularProgress
+                  aria-label="Auto-refresh countdown"
+                  size="sm"
+                  value={(countdown / props.refreshInterval) * 100}
+                  color="primary"
+                  isIndeterminate={false}
+                  disableAnimation
+                  strokeWidth={4}
+                  classNames={{ base: "h-5 w-5", svg: "h-5 w-5" }}
+                />
+                <span className="text-xs tabular-nums w-5 text-center">
+                  {countdown}s
+                </span>
+              </div>
+            </Tooltip>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  // In place of the rows: the table scrolls sideways on a phone and would cut
+  // the message. The search and the filters stay, so a query the backend
+  // fails on can be changed.
+  if (isBackendUnavailable) {
+    return (
+      <div className="flex flex-col gap-4">
+        {topContent}
+        <BackendUnavailable
+          isCompact
+          className="rounded-large bg-content1 shadow-small"
+          onRetry={() => {
+            setIsBackendUnavailable(false);
+            list.reload();
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <Table
       aria-label={props["aria-label"]}
@@ -343,191 +564,7 @@ export default function UiTable<TData>(props: {
           : undefined
       }
       onSortChange={list.sort}
-      topContent={
-        <div className="flex flex-col gap-4">
-          {(props.hasSearch || hasFilters) && (
-            <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center w-full h-full">
-              {props.hasSearch && (
-                <div className="w-full md:w-1/2">
-                  <Input
-                    className="w-full"
-                    placeholder={props.searchPlaceholder ?? "Search..."}
-                    startContent={<MdSearch />}
-                    value={query}
-                    onValueChange={onSearchChange}
-                    endContent={
-                      <Chip
-                        size="sm"
-                        color="default"
-                        onClick={() => {
-                          if (page !== 1) setPage(1);
-                          else {
-                            list.reload();
-                          }
-                        }}
-                      >
-                        <MdSearch />
-                      </Chip>
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        if (page !== 1) setPage(1);
-                        else {
-                          list.reload();
-                        }
-                      }
-                    }}
-                  />
-                </div>
-              )}
-              {props.filters?.map((filter) => {
-                const param = filter.param ?? filter.key;
-
-                if (filter.type === "text") {
-                  return (
-                    <Input
-                      key={filter.key}
-                      className="w-full md:w-72"
-                      label={filter.label}
-                      placeholder={filter.placeholder ?? "Search..."}
-                      startContent={<MdSearch />}
-                      value={
-                        pendingTextFilters[param] ??
-                        (typeof filterValues[param] === "string"
-                          ? filterValues[param]
-                          : "")
-                      }
-                      onValueChange={(value) =>
-                        updateTextFilterValue(filter, value)
-                      }
-                      endContent={
-                        pendingTextFilters[param] !== undefined ? (
-                          <CircularProgress
-                            aria-label="Search debounce progress"
-                            color="success"
-                            disableAnimation
-                            isIndeterminate={false}
-                            maxValue={100}
-                            minValue={0}
-                            size="sm"
-                            strokeWidth={4}
-                            value={textFilterProgress[param] ?? 100}
-                            classNames={{
-                              base: "h-4 w-4",
-                              svg: "h-4 w-4",
-                            }}
-                          />
-                        ) : undefined
-                      }
-                    />
-                  );
-                }
-
-                const selectedKeys =
-                  filterValues[param] instanceof Set
-                    ? (filterValues[param] as Set<string>)
-                    : new Set<string>();
-
-                return (
-                  <Select
-                    key={filter.key}
-                    className="w-full md:w-64"
-                    label={filter.label}
-                    placeholder={filter.placeholder ?? "Select..."}
-                    selectionMode={filter.multiple ? "multiple" : "single"}
-                    selectedKeys={selectedKeys}
-                    onSelectionChange={(keys) => {
-                      if (keys === "all") {
-                        updateFilterValue(
-                          filter,
-                          new Set(
-                            filter.options.map((option) =>
-                              option.value.toString(),
-                            ),
-                          ),
-                        );
-
-                        return;
-                      }
-
-                      updateFilterValue(
-                        filter,
-                        new Set(Array.from(keys).map((key) => key.toString())),
-                      );
-                    }}
-                  >
-                    {filter.options.map((option) => (
-                      <SelectItem
-                        key={option.value.toString()}
-                        textValue={option.label}
-                      >
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </Select>
-                );
-              })}
-              {hasFilters && (
-                <Button
-                  size="sm"
-                  variant="flat"
-                  onPress={clearFilters}
-                  color="warning"
-                >
-                  Clear
-                </Button>
-              )}
-            </div>
-          )}
-          <div className="flex flex-row justify-between items-center text-foreground/60 text-sm">
-            <div>Total: {totalItems}</div>
-            <div className="flex items-center gap-3">
-              {tableColumns.some((c) => c.isHideable === true) && (
-                <Switch
-                  defaultSelected={hideEmptyCols}
-                  color="primary"
-                  size="sm"
-                  onChange={(e) => setHideEmptyCols(e.target.checked)}
-                  thumbIcon={({ isSelected, className }) =>
-                    isSelected ? (
-                      <FaEyeSlash className={className} />
-                    ) : (
-                      <FaEye className={className} />
-                    )
-                  }
-                  classNames={{
-                    label: "text-sm text-foreground/60",
-                  }}
-                >
-                  Hide empty columns
-                </Switch>
-              )}
-              {props.refreshInterval && (
-                <Tooltip
-                  content={`Auto-refresh every ${props.refreshInterval}s`}
-                  placement="left"
-                >
-                  <div className="flex items-center gap-1.5 cursor-default select-none">
-                    <CircularProgress
-                      aria-label="Auto-refresh countdown"
-                      size="sm"
-                      value={(countdown / props.refreshInterval) * 100}
-                      color="primary"
-                      isIndeterminate={false}
-                      disableAnimation
-                      strokeWidth={4}
-                      classNames={{ base: "h-5 w-5", svg: "h-5 w-5" }}
-                    />
-                    <span className="text-xs tabular-nums w-5 text-center">
-                      {countdown}s
-                    </span>
-                  </div>
-                </Tooltip>
-              )}
-            </div>
-          </div>
-        </div>
-      }
+      topContent={topContent}
       bottomContent={
         totalItems > 0 && (
           <div className="flex flex-row w-full justify-between">

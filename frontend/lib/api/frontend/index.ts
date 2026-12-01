@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import HttpJsonResponse from "../admin/interfaces/http/jsonResponse";
 import logger from "@/lib/logger";
+import { BACKEND_UNAVAILABLE_STATUS } from "../backendAvailability";
 
 const DOMAIN = (process.env.NEXT_SELF_URL ?? process.env.FRONTEND_URL) as string;
 const XSRF_KEY = process.env.COOKIES_BACKEND_XSRF_KEY as string;
@@ -83,8 +84,8 @@ export async function getViewData(
   } catch (e) {
     logger.error(`getViewData → fetch failed`, { path, url, error: e });
     return {
-      code: 500,
-      message: "Neplatná odpověď serveru. Zkuste to znovu.",
+      code: BACKEND_UNAVAILABLE_STATUS,
+      message: "The database is not available right now.",
     };
   }
 

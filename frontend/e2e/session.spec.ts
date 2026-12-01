@@ -180,7 +180,10 @@ test.describe("session", () => {
     const session = (await cookie(page, "molmedb_fe_session")) as string;
     const requests = logoutRequests(page);
 
-    await page.getByRole("button", { name: "Open menu" }).click();
+    await page
+      .getByRole("navigation", { name: "Main menu" })
+      .getByRole("button", { name: /More/ })
+      .click();
     await expect(page.getByRole("link", { name: "Log out" })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1500);

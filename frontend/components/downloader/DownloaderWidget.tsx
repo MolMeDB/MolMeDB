@@ -1,6 +1,6 @@
 "use client";
 
-import { useDockAlign } from "@/components/_core/layout/FloatingDock";
+import { PHONE_PANEL_CLASS_NAME, useDockAlign } from "@/components/_core/layout/FloatingDock";
 import {
   DownloaderCategory,
   useDownloader,
@@ -79,7 +79,8 @@ export default function DownloaderWidget() {
             align === "left"
               ? "left-0 origin-bottom-left"
               : "right-0 origin-bottom-right",
-            "max-h-[calc(100dvh-6rem)] w-[340px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-default-200 bg-white shadow-2xl transition-all duration-200 ease-out motion-reduce:transition-none dark:border-default-100 dark:bg-zinc-950",
+            "max-h-[calc(100dvh-var(--floating-dock-panel-bottom)-5rem)] w-[340px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-default-200 bg-white shadow-2xl transition-all duration-200 ease-out motion-reduce:transition-none dark:border-default-100 dark:bg-zinc-950",
+            PHONE_PANEL_CLASS_NAME,
             isOpen
               ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
               : "pointer-events-none translate-y-3 scale-95 opacity-0",

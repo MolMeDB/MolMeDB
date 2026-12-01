@@ -4,7 +4,7 @@ import FinancialSupportList from "./FinancialSupportList";
 
 export default function SiteFooter() {
   return (
-    <footer className="relative text-footer-2 w-full min-h-footer xl:h-footer text-white">
+    <footer data-site-footer className="relative text-footer-2 w-full min-h-footer xl:h-footer text-white">
       <div className="absolute inset-0 bg-[#2a2a2a] z-0 " />
       <div className="relative p-12 xl:py-20 flex flex-row justify-center z-20 h-full w-full">
         <div className="h-full flex flex-col xl:flex-row justify-center items-center w-full lg:w-maxPage gap-8 xl:gap-6 lg:gap-12">

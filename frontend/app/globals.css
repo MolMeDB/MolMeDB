@@ -24,6 +24,47 @@
     }
 }
 
+/*
+ * The bottom bar of a phone (MobileBottomNav) floats over the page: the end
+ * of the page, the footer where there is one, and the floating dock keep
+ * clear of it.
+ */
+@media (width < 64rem) {
+  body:has([data-mobile-bottom-nav]) {
+    --mobile-bottom-nav-space: calc(
+      4.5rem + max(0.75rem, env(safe-area-inset-bottom)) + 0.5rem
+    );
+    --floating-dock-bottom: var(--mobile-bottom-nav-space);
+  }
+
+  body:has([data-mobile-bottom-nav]):not(:has([data-site-footer])) {
+    padding-bottom: var(--mobile-bottom-nav-space);
+
+    /* A short page still fits the screen without scrolling. */
+    & [data-site-root] {
+      min-height: calc(100dvh - var(--mobile-bottom-nav-space));
+    }
+  }
+
+  body:has([data-mobile-bottom-nav]) [data-site-footer] {
+    padding-bottom: var(--mobile-bottom-nav-space);
+  }
+
+  /*
+   * The search is a screen of its own under the bar, which stays in reach;
+   * the structure editor opened from it covers the bar again.
+   */
+  body:has([data-search-engine]):not(:has([data-structure-editor]))
+    [data-mobile-bottom-nav] {
+    z-index: 60;
+  }
+
+  /* A dialog (a sheet of the bar, the search) is not covered by the dock. */
+  body:has([role="dialog"][aria-modal="true"]) [data-floating-dock] {
+    visibility: hidden;
+  }
+}
+
 .msp-viewport-controls, .msp-viewport-top-left-controls {
   display: none !important;
 }

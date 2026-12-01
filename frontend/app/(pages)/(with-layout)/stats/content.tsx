@@ -34,7 +34,7 @@ export default function StatsContent(props: { stats: IStatsGlobal }) {
           </span>{" "}
           methods.
         </div>
-        <div className="h-full flex flex-col xl:flex-row items-center justify-between gap-8 xl:gap-16 py-8 xl:py-12 w-full xl:w-7xl xl:mx-auto">
+        <div className="h-full flex flex-col xl:flex-row items-center justify-between gap-8 xl:gap-16 py-8 xl:py-12 w-full xl:max-w-7xl xl:mx-auto">
           <div className="xl:w-2/6 w-full h-full xl:p-16 text-2xl flex flex-col justify-center font-sans">
             <div className="flex flex-col justify-center gap-2 xl:gap-4 w-full">
               So far, our team gathered

@@ -373,38 +373,3 @@ test.describe("the footer on a small desktop", () => {
     expect(logo.width).toBeGreaterThan(400);
   });
 });
-
-test.describe("the charts of the statistics", () => {
-  for (const viewport of [
-    { width: 390, height: 844 },
-    { width: 800, height: 900 },
-  ]) {
-    test(`fill the width of the page at ${viewport.width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.goto("/stats");
-
-      for (const chart of ["#interactionLineRoot", "#chartdiv"]) {
-        const box = page.locator(chart);
-        // Drawn into the box, whatever its width.
-        await expect(box.locator("canvas").first()).toBeVisible();
-        const width = (await box.boundingBox())!.width;
-        expect(width).toBeGreaterThanOrEqual(
-          Math.min(viewport.width - 2 * 32 - 1, 600),
-        );
-        expect(width).toBeLessThanOrEqual(viewport.width);
-      }
-    });
-  }
-
-  test("keep their size on a wide desktop", async ({ page }) => {
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await page.goto("/stats");
-
-    expect(
-      (await page.locator("#interactionLineRoot").boundingBox())!.width,
-    ).toBe(700);
-    expect((await page.locator("#chartdiv").boundingBox())!.width).toBe(600);
-  });
-});

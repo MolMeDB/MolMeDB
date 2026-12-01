@@ -54,8 +54,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   attachments, email verification, login input and export formulas. Its
   stricter validation needed the computed charge and pH range of a
   structure to be numeric fields (#64).
-- cross-spawn 7.1.2 replaces 7.0.6 (critical, GHSA-ghv9-86vm-4v8m) in the
-  build tools of the frontend and of the administration assets (#64).
+- The build tools no longer use cross-spawn 7.0.6 (critical,
+  GHSA-ghv9-86vm-4v8m): the frontend has 7.1.2, and the administration
+  assets dropped it with sucrase 3.35.1 (#64).
 
 ## [1.4.0] - 2026-11-27
 

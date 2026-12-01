@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { BackendUnavailableError } from "@/lib/api/backendAvailability";
 
 type PageProps = {
   params: Promise<{
@@ -30,22 +31,35 @@ export default async function VerifyEmailPage({
   const frontendUrl = new URL(
     process.env.FRONTEND_URL ?? "http://localhost:3000",
   );
-  const response = await fetch(
-    `${backendUrl}/verify-email/${id}/${hash}?${query.toString()}`,
-    {
-      method: "GET",
-      redirect: "manual",
-      cache: "no-store",
-      headers: {
-        Accept: "text/html,application/xhtml+xml,application/json",
-        "X-Forwarded-Host": frontendUrl.host,
-        "X-Forwarded-Proto": frontendUrl.protocol.replace(":", ""),
-        ...(frontendUrl.port
-          ? { "X-Forwarded-Port": frontendUrl.port }
-          : {}),
+  let response: Response;
+  try {
+    response = await fetch(
+      `${backendUrl}/verify-email/${id}/${hash}?${query.toString()}`,
+      {
+        method: "GET",
+        redirect: "manual",
+        cache: "no-store",
+        headers: {
+          Accept: "text/html,application/xhtml+xml,application/json",
+          "X-Forwarded-Host": frontendUrl.host,
+          "X-Forwarded-Proto": frontendUrl.protocol.replace(":", ""),
+          ...(frontendUrl.port
+            ? { "X-Forwarded-Port": frontendUrl.port }
+            : {}),
+        },
       },
-    },
-  );
+    );
+  } catch (e) {
+    throw new BackendUnavailableError("GET /verify-email failed", {
+      cause: e,
+    });
+  }
+
+  if (response.status >= 500) {
+    throw new BackendUnavailableError(
+      `GET /verify-email answered ${response.status}`,
+    );
+  }
 
   if (response.status >= 300 && response.status < 400) {
     const location = response.headers.get("location");

@@ -24,15 +24,14 @@ export default function BackendUnavailable({
   const Icon = isUnexpected ? MdErrorOutline : MdCloudOff;
 
   const retry = () => {
-    setIsRetrying(true);
-
     if (onRetry) {
       onRetry();
-      setIsRetrying(false);
 
       return;
     }
 
+    // Until the page goes away.
+    setIsRetrying(true);
     window.location.reload();
   };
 

@@ -67,6 +67,8 @@ test.describe("with the backend unreachable", () => {
     "/protein/1",
     "/publication/1",
     "/lab/running-predictions/1?token=e2e",
+    // Outside the layout of the site: its own error.tsx draws the menu.
+    "/verify-email/1/e2e-hash",
   ];
 
   for (const path of pages) {
@@ -94,6 +96,14 @@ test.describe("with the backend unreachable", () => {
     await expect(page.getByRole("heading", { name: MESSAGE })).toBeVisible();
     await expect(page.getByRole("link", { name: /all notifications/i })).toBeVisible();
 
+    await page.goto("/account/settings");
+    await expect(page.getByRole("heading", { name: "Account settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: MESSAGE })).toBeVisible();
+
+    await page.goto("/lab/upload");
+    await expect(page.getByRole("heading", { name: MESSAGE })).toBeVisible();
+    await expect(page.getByText("No uploads found")).toHaveCount(0);
+
     expect(pageErrors).toEqual([]);
   });
 
@@ -105,8 +115,23 @@ test.describe("with the backend unreachable", () => {
     await page.goto("/browse/membranes");
     await expectMessageInSite(page);
 
+    // The page is asked of the server again, and fails again.
+    const retried = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/browse/membranes",
+    );
     await page.getByRole("button", { name: "Try again" }).click();
+    await retried;
     await expectMessageInSite(page);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("a table keeps its search next to the message", async ({ page }) => {
+    const pageErrors = await collectPageErrors(page);
+
+    await page.goto("/browse/datasets");
+    await expectMessageInSite(page);
+    await expect(page.getByPlaceholder("Search...")).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });

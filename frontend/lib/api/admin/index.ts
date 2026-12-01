@@ -6,7 +6,6 @@ import { DEFAULT_COOKIES_CONFIG } from "../cookies";
 import { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 import { selectedValuesToSearchParamsString } from "@/utils/searchParams";
 import HttpJsonResponse from "./interfaces/http/jsonResponse";
-import { redirect } from "next/navigation";
 import {
   BACKEND_UNAVAILABLE_STATUS,
   BackendUnavailableError,
@@ -260,8 +259,9 @@ async function updateCookies(res: Response): Promise<BackendCookies | null> {
 async function refreshCSRF() {
   logger.info("Refreshing CSRF token", `${baseUrl}/sanctum/csrf-cookie`);
   const proxyHeaders = await forwardedHeaders();
+  let res: Response;
   try {
-    const res = await fetch(`${baseUrl}/sanctum/csrf-cookie`, {
+    res = await fetch(`${baseUrl}/sanctum/csrf-cookie`, {
       method: "GET",
       credentials: "include",
       headers: {
@@ -270,12 +270,13 @@ async function refreshCSRF() {
         ...proxyHeaders,
       },
     });
-    logger.info("CSRF response", res.status);
-    return await updateCookies(res);
   } catch (e) {
     logger.error("CSRF refresh failed", e);
     throw new BackendUnavailableError("CSRF refresh failed", { cause: e });
   }
+  logger.info("CSRF response", res.status);
+
+  return await updateCookies(res);
 }
 
 async function _post(
@@ -427,15 +428,16 @@ function backendUnavailableResponse(error: unknown): HttpJsonResponse {
 }
 
 /**
- * A body that is not JSON: a 5xx (e.g. a proxy page while the backend is
- * down) keeps its status, anything else stays unreadable.
+ * A body that is not JSON (e.g. a page of a proxy) keeps an error status: a
+ * 5xx says the backend is not available, a 404 still says "not found". A
+ * success without data stays unreadable, as callers read the data after it.
  */
 function unreadableResponse(result: Response): HttpJsonResponse | null {
-  if (result.status >= 500) {
-    return { code: result.status, data: null };
+  if (result.ok) {
+    return null;
   }
 
-  return null;
+  return { code: result.status, data: null };
 }
 
 export async function postJson(

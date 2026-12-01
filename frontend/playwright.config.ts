@@ -59,7 +59,8 @@ export default defineConfig({
     {
       command: `npx next start -p ${UNREACHABLE_PORT}`,
       url: unreachableURL,
-      reuseExistingServer: !process.env.CI,
+      // Never one left running with a backend that answers.
+      reuseExistingServer: false,
       timeout: 60_000,
       env: {
         NEXT_BACKEND_URL: `http://127.0.0.1:${CLOSED_BACKEND_PORT}`,

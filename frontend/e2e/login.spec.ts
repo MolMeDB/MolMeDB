@@ -71,3 +71,33 @@ for (const viewport of [
     });
   });
 }
+
+test.describe("the logo of the sign-in pages", () => {
+  // It filled two thirds of a mid-sized screen (346px at 767px).
+  for (const path of ["/login", "/register", "/reset-password"]) {
+    for (const width of [360, 640, 767, 1280]) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        test(`stays modest on ${path} at ${width}px in ${colorScheme}`, async ({
+          page,
+        }) => {
+          await page.emulateMedia({ colorScheme });
+          await page.setViewportSize({ width, height: 900 });
+          await page.goto(path);
+
+          const logo = (await page
+            .getByRole("main")
+            .getByRole("img", { name: "MolMeDB" })
+            .and(page.locator(":visible"))
+            .boundingBox())!;
+          const form = (await page
+            .getByRole("main")
+            .locator("form")
+            .boundingBox())!;
+
+          expect(logo.width).toBeLessThanOrEqual(208);
+          expect(logo.width).toBeLessThan(form.width);
+        });
+      }
+    }
+  }
+});

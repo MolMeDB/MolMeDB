@@ -38,21 +38,21 @@ function Main(props: { hash: string; email: string }) {
           <>
             <Image
               src="/assets/layout/logo/molmedb-dark.svg"
-              alt="Pokusnice"
+              alt="MolMeDB"
               priority
               width={0}
               height={0}
               sizes="100vw"
-              className="w-5/6 sm:w-4/6 md:w-1/3 dark:hidden"
+              className="w-2/3 max-w-52 md:w-1/3 dark:hidden"
             />
             <Image
               src="/assets/layout/logo/molmedb-white.svg"
-              alt="Pokusnice"
+              alt="MolMeDB"
               priority
               width={0}
               height={0}
               sizes="100vw"
-              className="w-5/6 sm:w-4/6 md:w-1/2 hidden dark:block"
+              className="w-2/3 max-w-52 md:w-1/3 hidden dark:block"
             />
             <h2 className="font-semibold text-3xl">Reset password</h2>
             <div className="flex flex-col justify-center items-center text-sm text-foreground/70">

@@ -7,7 +7,7 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-01
 
 ### Added
 
@@ -227,6 +227,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.1.0...v1.2.0

@@ -14,13 +14,21 @@ import CompoundPassiveInteractions from "./section/interactionPassive";
 import IStructure from "@/lib/api/admin/interfaces/Structure";
 import { getJson } from "@/lib/api/admin";
 import { fetchPublicJsonLd, JsonLdScript } from "@/components/_core/JsonLd";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
+
+/** The compound, or null when the backend does not know it. */
+async function getCompound(id: string): Promise<IStructure | null> {
+  const response = await getJson(`/api/structure/${id}`, {}, { auth: false, revalidate: 3600 });
+  assertBackendAnswered(response, `/api/structure/${id}`);
+
+  return response.data?.data ?? null;
+}
 
 export async function generateMetadata(props: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const id = (await props.params).id;
-  const compound: IStructure = (await getJson(`/api/structure/${id}`, {}, { auth: false, revalidate: 3600 }))?.data
-    ?.data;
+  const compound = await getCompound(id);
 
   if (!compound) {
     return { title: `Compound not found | MolMeDB` };
@@ -39,15 +47,15 @@ export default async function CompoundDetailPage(props: {
   params: Promise<{ id: string }>;
 }) {
   const id = (await props.params).id;
-  const compound: IStructure = (await getJson(`/api/structure/${id}`, {}, { auth: false, revalidate: 3600 }))?.data
-    ?.data;
+  const compound = await getCompound(id);
   const jsonLd = compound ? await fetchPublicJsonLd(`structures/${compound.identifier}`) : null;
 
   if (!compound) {
     // Identifiers are persistent: a merged one leads to the structure it was
     // merged into, a removed one says so instead of "not found".
-    const status = (await getJson(`/api/structure/${encodeURIComponent(id)}/status`, {}, { auth: false, revalidate: 3600 }))
-      ?.data?.data;
+    const statusResponse = await getJson(`/api/structure/${encodeURIComponent(id)}/status`, {}, { auth: false, revalidate: 3600 });
+    assertBackendAnswered(statusResponse, `/api/structure/${id}/status`);
+    const status = statusResponse.data?.data;
 
     if (status?.status === "merged" && status.replaced_by) {
       permanentRedirect(`/mol/${status.replaced_by}`);

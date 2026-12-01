@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import IUiTableColumn from "./interface/columns";
 import { useAsyncList } from "@react-stately/data";
 import { getJson } from "@/lib/api/admin";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import FilteredResponse from "@/lib/api/admin/interfaces/http/FilteredResponse";
 import {
   addToast,
@@ -54,9 +56,13 @@ type UiTableFilter =
 
 type UiTableFilterValues = Record<string, string | Set<string>>;
 
-function getValueByPath(obj: any, path: string): any {
-  return path.split(".").reduce((acc, key) => {
-    return acc && acc[key] !== undefined ? acc[key] : undefined;
+function getValueByPath(obj: unknown, path: string): unknown {
+  return path.split(".").reduce<unknown>((acc, key) => {
+    if (acc !== null && typeof acc === "object" && key in acc) {
+      return (acc as Record<string, unknown>)[key];
+    }
+
+    return undefined;
   }, obj);
 }
 
@@ -73,7 +79,7 @@ export default function UiTable<TData>(props: {
   "aria-label"?: string;
   apiUrl: string;
   apiParams?: {
-    [key: string]: any;
+    [key: string]: unknown;
   };
   columns: IUiTableColumn<TData>[];
   itemKey: keyof TData;
@@ -89,6 +95,7 @@ export default function UiTable<TData>(props: {
 }) {
   const [hideEmptyCols, setHideEmptyCols] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [page, setPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [items, setItems] = useState<TData[]>([]);
@@ -111,7 +118,7 @@ export default function UiTable<TData>(props: {
 
   const handle401 = useHandle401();
 
-  let list = useAsyncList({
+  const list = useAsyncList({
     async load() {
       try {
         setIsLoading(true);
@@ -136,6 +143,7 @@ export default function UiTable<TData>(props: {
         }
 
         if (response?.code === 200 && response.data) {
+          setIsBackendUnavailable(false);
           const fr: FilteredResponse<TData> = response.data;
           setTotalItems(fr.meta.total);
           props.onTotalItemsChange?.(fr.meta.total);
@@ -145,7 +153,15 @@ export default function UiTable<TData>(props: {
           return {
             items: fr.data,
           };
+        } else if (isBackendUnavailableResponse(response)) {
+          // Said in the table itself, with a way to try again.
+          setIsBackendUnavailable(true);
+          setItems([]);
+          setIsLoading(false);
+          props.onTotalItemsChange?.(0);
+          return { items: [] };
         } else {
+          setIsBackendUnavailable(false);
           addToast({
             title: "Error",
             description: "Failed to load table data. Please, try again.",
@@ -184,7 +200,7 @@ export default function UiTable<TData>(props: {
     return props.columns.filter((column) => {
       if (!column.isHideable) return true;
 
-      return items.some((item: any) => {
+      return items.some((item) => {
         const value = getValueByPath(item, column.key.toString());
         return value !== undefined && value !== null;
       });
@@ -329,6 +345,21 @@ export default function UiTable<TData>(props: {
 
     return () => window.clearInterval(id);
   }, [props.refreshInterval]);
+
+  // In place of the table, which scrolls sideways on a phone and would cut
+  // the message.
+  if (isBackendUnavailable) {
+    return (
+      <BackendUnavailable
+        isCompact
+        className="rounded-large bg-content1 shadow-small"
+        onRetry={() => {
+          setIsBackendUnavailable(false);
+          list.reload();
+        }}
+      />
+    );
+  }
 
   return (
     <Table

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FaBook } from "react-icons/fa6";
 import { getJson } from "@/lib/api/admin";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
 import IPublication from "@/lib/api/admin/interfaces/Publication";
 import { fetchPublicJsonLd } from "@/components/_core/JsonLd";
 import EntityLanding from "@/components/landing/EntityLanding";
@@ -12,7 +13,10 @@ async function getPublication(id: string): Promise<IPublication | null> {
     return null;
   }
 
-  return (await getJson(`/api/publication/${id}`, {}, { auth: false, revalidate: 3600 }))?.data?.data ?? null;
+  const response = await getJson(`/api/publication/${id}`, {}, { auth: false, revalidate: 3600 });
+  assertBackendAnswered(response, `/api/publication/${id}`);
+
+  return response.data?.data ?? null;
 }
 
 function publicationTitle(publication: IPublication): string {

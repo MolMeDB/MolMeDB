@@ -6,6 +6,7 @@ import { MdOutlineComputer } from "react-icons/md";
 import PredictionDatasetClient from "./client";
 import { IPredictionDataset } from "@/lib/api/admin/interfaces/Predictions";
 import { getViewData } from "@/lib/api/frontend";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
 import Error404 from "@/components/_core/layout/errors/NotFound404";
 import { Cookie } from "@/lib/api/cookies";
 import { UserSession } from "@/lib/api/admin/interfaces/User";
@@ -47,13 +48,13 @@ export default async function CalculationDetailPage({
     );
   }
 
-  const data: IPredictionDataset = (
-    await getViewData(
-      "/predictions/datasets/" + param.id,
-      token ? { token } : {},
-      `/lab/running-predictions/${encodeURIComponent(param.id)}`,
-    )
-  )?.data?.data;
+  const response = await getViewData(
+    "/predictions/datasets/" + param.id,
+    token ? { token } : {},
+    `/lab/running-predictions/${encodeURIComponent(param.id)}`,
+  );
+  assertBackendAnswered(response, "/predictions/datasets/" + param.id);
+  const data: IPredictionDataset = response.data?.data;
 
   return (
     <>

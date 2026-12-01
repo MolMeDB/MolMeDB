@@ -7,11 +7,14 @@ import {
 } from "@/lib/api/admin/interfaces/Stats";
 import { useEffect, useState } from "react";
 import { addToast, Spinner } from "@heroui/react";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import SectionChartsJournals from "./charts/journals";
 
 export default function SectionStats() {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [data, setData] = useState<{
     total: {
       publications: number;
@@ -32,6 +35,13 @@ export default function SectionStats() {
 
       setHasError(true);
       setIsLoading(false);
+
+      if (isBackendUnavailableResponse(response)) {
+        // Said in place of the charts, with a way to try again.
+        setIsBackendUnavailable(true);
+
+        return;
+      }
 
       addToast({
         title: "Error",
@@ -54,6 +64,10 @@ export default function SectionStats() {
         />
       </div>
     );
+  }
+
+  if (isBackendUnavailable) {
+    return <BackendUnavailable isCompact />;
   }
 
   if (hasError || !data?.byYear) {

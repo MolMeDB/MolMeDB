@@ -154,6 +154,15 @@ export default function MobileBottomNav(props: {
         </ul>
       </nav>
 
+      {/*
+        The dimmed page behind an open sheet, faded by the browser: the
+        backdrop of HeroUI flashes for a frame as framer-motion ends its fade.
+      */}
+      <div
+        aria-hidden
+        className={`fixed inset-0 z-[45] bg-overlay/50 transition-opacity duration-200 motion-reduce:transition-none lg:hidden ${openSheet ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      />
+
       <Sheet
         title="Browse"
         isOpen={openSheet === "browse"}
@@ -313,6 +322,7 @@ function Sheet(props: {
       isOpen={props.isOpen}
       onClose={props.onClose}
       placement="bottom"
+      backdrop="transparent"
       size="sm"
       classNames={{
         base: "rounded-t-2xl dark:bg-background-menu-dark lg:hidden",

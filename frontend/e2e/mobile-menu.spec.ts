@@ -64,6 +64,18 @@ test.describe("the menu on a phone", () => {
     ).toBeVisible();
   });
 
+  test("closes a sheet when the dimmed page is tapped", async ({ page }) => {
+    await page.goto("/stats");
+
+    await bottomBar(page).getByRole("button", { name: "Browse" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    await page.mouse.click(phone.width / 2, 100);
+
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page).toHaveURL(/\/stats$/);
+  });
+
   test("offers the login to a visitor", async ({ page }) => {
     await page.goto("/stats");
 
@@ -278,5 +290,19 @@ test.describe("the menu on a desktop", () => {
 
     await expect(page.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(bottomBar(page)).toBeHidden();
+  });
+});
+
+test.describe("the footer on a mid-sized screen", () => {
+  test.use({ viewport: { width: 625, height: 900 } });
+
+  test("keeps the university logo modest", async ({ page }) => {
+    await page.goto("/stats");
+
+    const logo = (await page
+      .locator("footer")
+      .getByRole("img", { name: "Palacky University Olomouc" })
+      .boundingBox())!;
+    expect(logo.width).toBeLessThanOrEqual(300);
   });
 });

@@ -6,9 +6,12 @@ import IStatsGlobal from "@/lib/api/admin/interfaces/Stats";
 
 export const revalidate = 3600;
 import { getViewData } from "@/lib/api/frontend";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
 
 export default async function StatsPage() {
-  const stats: IStatsGlobal = (await getViewData(`/stats/`))?.data?.data;
+  const response = await getViewData(`/stats/`);
+  assertBackendAnswered(response, "/stats/");
+  const stats: IStatsGlobal = response.data?.data;
 
   return (
     <>

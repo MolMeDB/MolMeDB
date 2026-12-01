@@ -21,7 +21,7 @@ export default function Body(props: { children: React.ReactNode }) {
       <HeroUIProvider>
         <ToastProvider placement="top-right" toastOffset={80} />
         <DownloaderProvider>
-          <div className="flex flex-col w-full min-h-dvh">
+          <div data-site-root className="flex flex-col w-full min-h-dvh">
             {props.children}
           </div>
         </DownloaderProvider>

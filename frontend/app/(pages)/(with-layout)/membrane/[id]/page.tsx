@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FaLayerGroup } from "react-icons/fa6";
 import { getJson } from "@/lib/api/admin";
+import { assertBackendAnswered } from "@/lib/api/backendAvailability";
 import { IMembraneStats } from "@/lib/api/admin/interfaces/Membrane";
 import { fetchPublicJsonLd } from "@/components/_core/JsonLd";
 import EntityLanding from "@/components/landing/EntityLanding";
@@ -14,7 +15,10 @@ async function getMembraneStats(id: string): Promise<IMembraneStats | null> {
     return null;
   }
 
-  return (await getJson(`/api/membrane/${id}/stats`, {}, { auth: false, revalidate: 3600 }))?.data?.data ?? null;
+  const response = await getJson(`/api/membrane/${id}/stats`, {}, { auth: false, revalidate: 3600 });
+  assertBackendAnswered(response, `/api/membrane/${id}/stats`);
+
+  return response.data?.data ?? null;
 }
 
 export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {

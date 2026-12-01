@@ -7,6 +7,59 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-01
+
+### Added
+
+- On a phone or a small tablet (below 1024px) the menu is a bar at the
+  bottom of the screen, within reach of the thumb: Browse, Search, Lab,
+  Stats and More. Browse and More open sheets with the remaining pages;
+  More counts the unread notifications (#64).
+- When the backend (and so the database) cannot be reached, every page says
+  so with a "Try again" button, inside the menu and footer of the site,
+  instead of a blank page. A table keeps its search, and a failing backend
+  is no longer reported as a missing compound (#64).
+
+### Changed
+
+- The search on a phone is a screen of its own under the bottom bar, with
+  the query, the structure drawing and the categories in reach (#64).
+- The feedback form opens across the screen of a phone (#64).
+- The charts of the statistics fill the width of a phone or a tablet (#64).
+
+### Fixed
+
+- The login card keeps its way home inside it, and its texts are readable
+  in both themes (#64).
+- The feedback form no longer opens mostly off the screen of a phone when
+  the floating buttons are pinned to the right (#64).
+- The search and the sheets of a phone no longer flash as they open and
+  close (#64).
+- The university logo in the footer no longer fills the width of a
+  mid-sized screen (#64).
+- The chart of interactions no longer runs off a desktop 1280 to 1407px
+  wide (#64).
+- The logo of the login, registration and password pages no longer fills
+  the card of a phone or a mid-sized screen (#68).
+- Notifications cleared or marked as read while the backend fails come back
+  instead of looking done (#64).
+- A deployment no longer waits five minutes for the old RDKit container:
+  it runs with an init process, which passes SIGTERM on to the service, so
+  it stops at once instead of being killed after the stop timeout.
+  The deployment that brings this still waits once: the container it
+  replaces was created without the init process (#56).
+
+### Security
+
+- Filament 5.12.3 closes its advisories on the administration: authorization
+  of mounted actions, hidden pivot attributes, RichEditor scripts and
+  attachments, email verification, login input and export formulas. Its
+  stricter validation needed the computed charge and pH range of a
+  structure to be numeric fields (#64).
+- The build tools no longer use cross-spawn 7.0.6 (critical,
+  GHSA-ghv9-86vm-4v8m): the frontend has 7.1.2, and the administration
+  assets dropped it with sucrase 3.35.1 (#64).
+
 ## [1.4.0] - 2026-11-27
 
 ### Added
@@ -176,6 +229,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.1.0...v1.2.0

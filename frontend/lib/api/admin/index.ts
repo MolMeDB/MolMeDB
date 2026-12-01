@@ -6,7 +6,11 @@ import { DEFAULT_COOKIES_CONFIG } from "../cookies";
 import { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 import { selectedValuesToSearchParamsString } from "@/utils/searchParams";
 import HttpJsonResponse from "./interfaces/http/jsonResponse";
-import { redirect } from "next/navigation";
+import {
+  BACKEND_UNAVAILABLE_STATUS,
+  BackendUnavailableError,
+  isBackendUnavailableError,
+} from "../backendAvailability";
 
 const baseUrl = process.env.NEXT_BACKEND_URL as string;
 const XSRF_KEY = process.env.COOKIES_BACKEND_XSRF_KEY as string;
@@ -255,8 +259,9 @@ async function updateCookies(res: Response): Promise<BackendCookies | null> {
 async function refreshCSRF() {
   logger.info("Refreshing CSRF token", `${baseUrl}/sanctum/csrf-cookie`);
   const proxyHeaders = await forwardedHeaders();
+  let res: Response;
   try {
-    const res = await fetch(`${baseUrl}/sanctum/csrf-cookie`, {
+    res = await fetch(`${baseUrl}/sanctum/csrf-cookie`, {
       method: "GET",
       credentials: "include",
       headers: {
@@ -265,12 +270,13 @@ async function refreshCSRF() {
         ...proxyHeaders,
       },
     });
-    logger.info("CSRF response", res.status);
-    return await updateCookies(res);
   } catch (e) {
     logger.error("CSRF refresh failed", e);
-    throw e;
+    throw new BackendUnavailableError("CSRF refresh failed", { cause: e });
   }
+  logger.info("CSRF response", res.status);
+
+  return await updateCookies(res);
 }
 
 async function _post(
@@ -307,7 +313,7 @@ async function _post(
     });
   } catch (e) {
     logger.error(`${method} ${uri} fetch failed`, e);
-    throw e;
+    throw new BackendUnavailableError(`${method} ${uri} failed`, { cause: e });
   }
 
   logger.info(`${method} ${uri} →`, result.status);
@@ -355,7 +361,9 @@ async function _postForm(
     });
   } catch (e) {
     logger.error(`${method} (form) ${uri} fetch failed`, e);
-    throw e;
+    throw new BackendUnavailableError(`${method} ${uri} failed`, {
+      cause: e,
+    });
   }
 
   logger.info(`${method} (form) ${uri} →`, result.status);
@@ -402,11 +410,46 @@ export async function postForm(
   return result;
 }
 
+/**
+ * The answer of the JSON helpers when the backend gave none: callers (Server
+ * Components and Client Components calling them as Server Actions) get a
+ * status to check instead of a rejected promise.
+ */
+function backendUnavailableResponse(error: unknown): HttpJsonResponse {
+  if (!isBackendUnavailableError(error)) {
+    throw error;
+  }
+
+  return {
+    code: BACKEND_UNAVAILABLE_STATUS,
+    message: "The database is not available right now.",
+    data: null,
+  };
+}
+
+/**
+ * A body that is not JSON (e.g. a page of a proxy) keeps an error status: a
+ * 5xx says the backend is not available, a 404 still says "not found". A
+ * success without data stays unreadable, as callers read the data after it.
+ */
+function unreadableResponse(result: Response): HttpJsonResponse | null {
+  if (result.ok) {
+    return null;
+  }
+
+  return { code: result.status, data: null };
+}
+
 export async function postJson(
   uri: string,
   data = {},
 ): Promise<HttpJsonResponse | null> {
-  const result = await post(uri, data);
+  let result: Response;
+  try {
+    result = await post(uri, data);
+  } catch (e) {
+    return backendUnavailableResponse(e);
+  }
 
   try {
     if (result.status == 204) {
@@ -423,7 +466,7 @@ export async function postJson(
     return response;
   } catch (e) {
     logger.error(`POST ${uri} — failed to parse response`, e);
-    return null;
+    return unreadableResponse(result);
   }
 }
 
@@ -431,7 +474,12 @@ export async function deleteJson(
   uri: string,
   data = {},
 ): Promise<HttpJsonResponse | null> {
-  const result = await post(uri, data, "DELETE");
+  let result: Response;
+  try {
+    result = await post(uri, data, "DELETE");
+  } catch (e) {
+    return backendUnavailableResponse(e);
+  }
 
   try {
     if (result.status == 204) {
@@ -448,7 +496,7 @@ export async function deleteJson(
     return response;
   } catch (e) {
     logger.error(`DELETE ${uri} — failed to parse response`, e);
-    return null;
+    return unreadableResponse(result);
   }
 }
 
@@ -555,7 +603,13 @@ async function _get(
     });
   } catch (e) {
     logger.error(`GET ${uri} fetch failed`, e);
-    throw e;
+
+    // Cancelled by the caller: nothing to say about the backend.
+    if (signal?.aborted) {
+      throw e;
+    }
+
+    throw new BackendUnavailableError(`GET ${uri} failed`, { cause: e });
   }
 
   logger.info(`GET ${uri} →`, result.status);
@@ -603,7 +657,12 @@ export async function getJson(
   data = {},
   options: GetOptions = {},
 ): Promise<HttpJsonResponse | null> {
-  const result = await get(uri, data, options);
+  let result: Response;
+  try {
+    result = await get(uri, data, options);
+  } catch (e) {
+    return backendUnavailableResponse(e);
+  }
 
   try {
     const json = await result.json();
@@ -614,6 +673,6 @@ export async function getJson(
     return response;
   } catch (e) {
     logger.error(`GET ${uri} — failed to parse response`, e);
-    return null;
+    return unreadableResponse(result);
   }
 }

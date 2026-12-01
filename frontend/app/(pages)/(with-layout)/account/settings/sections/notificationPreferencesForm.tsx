@@ -1,6 +1,8 @@
 "use client";
 
 import { getJson } from "@/lib/api/admin";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import { useHandle401 } from "@/lib/api/admin/redirections";
 import saveNotificationPreferences from "../(actions)/saveNotificationPreferences";
 import {
@@ -36,6 +38,7 @@ type Preference = {
 
 export default function NotificationPreferencesForm() {
   const [preferences, setPreferences] = useState<Preference[] | null>(null);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -59,6 +62,8 @@ export default function NotificationPreferencesForm() {
         handle401();
 
         return;
+      } else if (isBackendUnavailableResponse(response)) {
+        setIsBackendUnavailable(true);
       }
 
       const subscription = await getExistingPushSubscription();
@@ -169,7 +174,9 @@ export default function NotificationPreferencesForm() {
           />
         </div>
 
-        {preferences === null ? (
+        {isBackendUnavailable ? (
+          <BackendUnavailable isCompact />
+        ) : preferences === null ? (
           <Spinner label="Loading preferences..." />
         ) : (
           <>

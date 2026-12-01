@@ -100,18 +100,21 @@ class StructureResource extends Resource
                             ->schema([
                                 TextInput::make('charge')
                                     ->label('Charge (Q)')
+                                    ->numeric()
                                     ->hint('Calculated during the SMILES canonization.')
                                     ->readOnly()
                                     ->disabledOn('edit')
                                     ->columnSpanFull(),
                                 TextInput::make('ph_start')
                                     ->label('pH range start')
+                                    ->numeric()
                                     ->hint('Calculated during the SMILES canonization.')
                                     ->readOnly()
                                     ->disabledOn('edit')
                                     ->columnSpanFull(),
                                 TextInput::make('ph_end')
                                     ->label('pH range end')
+                                    ->numeric()
                                     ->hint('Calculated during the SMILES canonization.')
                                     ->readOnly()
                                     ->disabledOn('edit')

@@ -261,6 +261,13 @@ const server = createServer((req, res) => {
       return;
     }
 
+    // An identifier the backend fails on.
+    if (pathname.split("/").includes("failing")) {
+      send(res, 500, { message: "Server Error" });
+
+      return;
+    }
+
     // An identifier the backend does not know.
     if (pathname.split("/").includes("missing")) {
       send(res, 404, { message: "Not found." });

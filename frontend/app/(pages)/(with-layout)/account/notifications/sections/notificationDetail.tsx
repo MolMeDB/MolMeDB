@@ -2,6 +2,8 @@
 
 import SanitizedHtml from "@/components/_core/SanitizedHtml";
 import { getJson, postJson } from "@/lib/api/admin";
+import { isBackendUnavailableResponse } from "@/lib/api/backendAvailability";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 import { useHandle401 } from "@/lib/api/admin/redirections";
 import { isWebAddress } from "@/utils/htmlToText";
 import {
@@ -24,7 +26,7 @@ export default function NotificationDetail(props: { id: number }) {
   const [notification, setNotification] =
     useState<UserNotificationDetail | null>(null);
   const [status, setStatus] = useState<
-    "loading" | "ready" | "missing" | "failed"
+    "loading" | "ready" | "missing" | "unavailable" | "failed"
   >("loading");
   const handle401 = useHandle401();
 
@@ -44,6 +46,8 @@ export default function NotificationDetail(props: { id: number }) {
         handle401();
       } else if (response?.code === 404) {
         setStatus("missing");
+      } else if (isBackendUnavailableResponse(response)) {
+        setStatus("unavailable");
       } else {
         setStatus("failed");
       }
@@ -56,6 +60,15 @@ export default function NotificationDetail(props: { id: number }) {
     return (
       <div className="flex justify-center py-8">
         <Spinner aria-label="Loading the notification" />
+      </div>
+    );
+  }
+
+  if (status === "unavailable") {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <BackendUnavailable isCompact />
+        <AllNotificationsLink />
       </div>
     );
   }

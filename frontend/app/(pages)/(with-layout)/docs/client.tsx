@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type MouseEvent, useEffect, useMemo, useState } from "react";
 import { FiMenu, FiX } from "react-icons/fi";
 import DOMPurify from "dompurify";
+import BackendUnavailable from "@/components/errors/backendUnavailable";
 
 type DocumentArticleTreeNode = {
   id: number;
@@ -54,6 +55,7 @@ export default function Client(props: ClientProps) {
   const [isArticleLoading, setIsArticleLoading] = useState(true);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [articleError, setArticleError] = useState<string | null>(null);
+  const [isBackendUnavailable, setIsBackendUnavailable] = useState(false);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
@@ -173,6 +175,7 @@ export default function Client(props: ClientProps) {
       try {
         setIsArticleLoading(true);
         setArticleError(null);
+        setIsBackendUnavailable(false);
         setArticle(null);
 
         const articleResponse = await fetch(
@@ -183,6 +186,12 @@ export default function Client(props: ClientProps) {
             signal: abortController.signal,
           },
         );
+
+        // Also when the request did not reach the backend (the route answers
+        // 500 then).
+        if (articleResponse.status >= 500) {
+          setIsBackendUnavailable(true);
+        }
 
         if (!articleResponse.ok) {
           const articleError = (await articleResponse
@@ -253,13 +262,17 @@ export default function Client(props: ClientProps) {
       </div>
 
       <main className="min-w-0 xl:col-start-2 xl:row-start-1">
-        <ArticleContent
-          article={article}
-          error={articleError}
-          isLoading={isArticleLoading}
-          onOpenMenu={() => setIsMenuOpen(true)}
-          parsedContent={parsedContent}
-        />
+        {isBackendUnavailable ? (
+          <BackendUnavailable />
+        ) : (
+          <ArticleContent
+            article={article}
+            error={articleError}
+            isLoading={isArticleLoading}
+            onOpenMenu={() => setIsMenuOpen(true)}
+            parsedContent={parsedContent}
+          />
+        )}
       </main>
 
       <MobileMenuDrawer

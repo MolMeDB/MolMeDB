@@ -9,6 +9,19 @@ const PORT = 3100;
 const MOCK_BACKEND_PORT = 4001;
 const baseURL = `http://127.0.0.1:${PORT}`;
 const mockBackendURL = `http://127.0.0.1:${MOCK_BACKEND_PORT}`;
+// A second server of the same build whose backend cannot be reached: nothing
+// listens on its port (e2e/backend-unavailable.spec.ts).
+const UNREACHABLE_PORT = 3101;
+const unreachableURL = `http://127.0.0.1:${UNREACHABLE_PORT}`;
+const CLOSED_BACKEND_PORT = 4999;
+
+const frontendEnv = {
+  JWT_SECRET: "e2e-test-secret-not-for-production",
+  COOKIES_BACKEND_XSRF_KEY: "XSRF-TOKEN",
+  COOKIES_BACKEND_SESSION_KEY: "molmedb_session",
+  COOKIES_FRONTEND_SESSION_KEY: "molmedb_fe_session",
+  COOKIES_FRONTEND_SESSION_USER_KEY: "molmedb_fe_session_user",
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -40,11 +53,20 @@ export default defineConfig({
         NEXT_BACKEND_URL: mockBackendURL,
         FRONTEND_URL: baseURL,
         NEXT_SELF_URL: baseURL,
-        JWT_SECRET: "e2e-test-secret-not-for-production",
-        COOKIES_BACKEND_XSRF_KEY: "XSRF-TOKEN",
-        COOKIES_BACKEND_SESSION_KEY: "molmedb_session",
-        COOKIES_FRONTEND_SESSION_KEY: "molmedb_fe_session",
-        COOKIES_FRONTEND_SESSION_USER_KEY: "molmedb_fe_session_user",
+        ...frontendEnv,
+      },
+    },
+    {
+      command: `npx next start -p ${UNREACHABLE_PORT}`,
+      url: unreachableURL,
+      // Never one left running with a backend that answers.
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        NEXT_BACKEND_URL: `http://127.0.0.1:${CLOSED_BACKEND_PORT}`,
+        FRONTEND_URL: unreachableURL,
+        NEXT_SELF_URL: unreachableURL,
+        ...frontendEnv,
       },
     },
   ],

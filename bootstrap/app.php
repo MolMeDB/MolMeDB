@@ -10,7 +10,9 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
+use Livewire\Features\SupportFileUploads\MissingFileUploadsTraitException;
 use Modules\References\EuropePMC\Console\Commands\ValidatePublications;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -63,4 +65,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(function (Throwable $exception): void {
             app(ApplicationErrorRecorder::class)->record($exception);
         });
+
+        // A file upload started on a component that takes none (the sign-in
+        // page gives anyone the snapshot of Filament's notifications) is a
+        // forged request: a client error, not one of the application.
+        $exceptions->map(
+            MissingFileUploadsTraitException::class,
+            fn (MissingFileUploadsTraitException $exception): BadRequestHttpException => new BadRequestHttpException('This component takes no file uploads.', $exception),
+        );
     })->create();

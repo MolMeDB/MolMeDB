@@ -7,6 +7,20 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-03
+
+### Fixed
+
+- A file upload started on a part of the administration that takes none
+  (the sign-in page gives anyone Filament's notifications component) is
+  answered as a bad request instead of a server error, and no longer shows
+  in the daily system health report as an application error (#69).
+
+### Security
+
+- The frontend's build tools no longer use tar 7.5.23 (high,
+  GHSA-25mm-r35j-6hgm and others): Tailwind 4.3.5 needs no tar (#69).
+
 ## [1.5.0] - 2026-12-01
 
 ### Added
@@ -229,6 +243,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.5.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.2.0...v1.3.0

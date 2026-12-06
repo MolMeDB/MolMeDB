@@ -7,7 +7,13 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.5.1] - 2026-12-03
+## [1.5.1] - 2026-12-06
+
+### Changed
+
+- The scheduled Dependency audit runs every fourth day instead of daily;
+  a pull request or push that changes a lock file is still audited at
+  once (#73).
 
 ### Fixed
 
@@ -20,6 +26,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - The frontend's build tools no longer use tar 7.5.23 (high,
   GHSA-25mm-r35j-6hgm and others): Tailwind 4.3.5 needs no tar (#69).
+- Laravel 13.45 closes a resource exhaustion through numeric validation of
+  an extreme exponent (high, GHSA-c25c-x5r7-2v5m), and web-token/jwt-library
+  4.3.1, which signs the web push VAPID token, closes GHSA-47cp-rxmj-fwr5,
+  GHSA-9wrh-rc32-f9pr and GHSA-p254-mv9f-8qjr (#73).
 
 ## [1.5.0] - 2026-12-01
 

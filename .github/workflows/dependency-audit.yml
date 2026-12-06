@@ -4,9 +4,11 @@ name: Dependency audit
 # workflows install exactly those versions and only run when code changes,
 # so nothing else would notice an advisory:
 #   - on a pull request and a push, for a lock file that changed;
-#   - every morning for main and develop, for an advisory published against
-#     versions that are already released or about to be. GitHub e-mails a
-#     failed scheduled run to whoever last changed the schedule below.
+#   - every fourth day for main and develop, for an advisory published
+#     against versions that are already released or about to be. Cron counts
+#     the days of the month (1, 5, ..., 29), so from the 29th to the 1st the
+#     gap is mostly shorter. GitHub e-mails a failed scheduled run to whoever
+#     last changed the schedule below.
 #
 # A high or critical advisory fails the job; lower ones are listed.
 # Development packages are audited too: they run on the machines and in the
@@ -17,7 +19,7 @@ on:
   push:
     branches: [develop, main]
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 5 */4 * *"
   workflow_dispatch:
 
 permissions:

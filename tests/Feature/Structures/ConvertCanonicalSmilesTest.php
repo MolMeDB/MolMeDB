@@ -157,7 +157,8 @@ test('unreadable or blank records do not collide, and the join hint keeps a reco
             ['colliding (left as they are)', '3 in 1 groups'],
         ])
         ->expectsOutputToContain("php artisan structures:join-records {$first->id} {$second->id}")
-        ->doesntExpectOutputToContain("structures:join-records {$removed->id}");
+        ->doesntExpectOutputToContain("structures:join-records {$removed->id}")
+        ->assertSuccessful();
 });
 
 test('the index can be rebuilt on its own', function () {

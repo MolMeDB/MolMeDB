@@ -7,6 +7,27 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] - 2026-12-08
+
+### Fixed
+
+- Downloading an export of a publication's interactions no longer fails
+  with a server error: its file name starts with the publication's DOI,
+  and the slash in it is now replaced by an underscore. The same applies
+  to names of other export and prediction files that hold a slash or a
+  backslash (#79).
+
+### Security
+
+- spomky-labs/pki-framework 1.6.4, which the web push VAPID signing also
+  uses, closes twelve advisories, among them unbounded work on crafted
+  certificates (#79).
+- web-auth/webauthn-lib 5.3.18 (GHSA-3m9m-888v-4275: x5c sent as a CBOR
+  map bypasses attestation chain validation) and spomky-labs/cbor-php
+  3.4.3 (GHSA-38w6-mw8w-m6fx: memory exhaustion through nested array
+  tags). They come with Fortify's passkey support, which MolMeDB does not
+  enable (#79).
+
 ## [1.5.1] - 2026-12-06
 
 ### Changed
@@ -253,6 +274,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.5.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.3.0...v1.4.0

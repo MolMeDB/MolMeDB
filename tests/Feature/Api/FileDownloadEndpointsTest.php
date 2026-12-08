@@ -6,11 +6,14 @@ use App\Enums\PermissionEnums;
 use App\Enums\RoleEnums;
 use App\Models\Dataset;
 use App\Models\File;
+use App\Models\Membrane;
 use App\Models\Permission;
+use App\Models\Publication;
 use App\Models\Role;
 use App\Models\UploadQueue;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
+use Modules\PredictionWorkers\Models\PredictionFile;
 use Spatie\Permission\PermissionRegistrar;
 
 beforeEach(function () {
@@ -76,6 +79,49 @@ test('a public export file is downloaded by its hash without signing in', functi
 
     expect($response->streamedContent())->toBe("name;logp\ncaffeine;-0.07\n");
 });
+
+test('a publication export named after a DOI is downloaded without slashes in its file name', function (int $type, string $expectedName) {
+    $file = createDownloadableFile($type, 'publication export '.$type, 'export.csv');
+    $publication = Publication::factory()->create(['identifier' => '10.1021/acs.jcim\\0c00001']);
+    $file->publications()->attach($publication->id, ['model_type' => Publication::class]);
+
+    $this->get(route('public.download', ['hash' => $file->hash]))
+        ->assertOk()
+        ->assertDownload($expectedName);
+})->with([
+    'passive interactions' => [File::TYPE_EXPORT_INTERACTIONS_PASSIVE_PUBLICATION, '10.1021_acs.jcim_0c00001_PassInt_export.csv'],
+    'active interactions' => [File::TYPE_EXPORT_INTERACTIONS_ACTIVE_PUBLICATION, '10.1021_acs.jcim_0c00001_ActInt_export.csv'],
+]);
+
+test('a membrane export named after an abbreviation with a slash is downloaded', function () {
+    $file = createDownloadableFile(File::TYPE_EXPORT_INTERACTIONS_MEMBRANE, 'membrane export', 'export.csv');
+    $membrane = Membrane::factory()->create(['abbreviation' => 'DOPC/DPPC']);
+    $file->membranes()->attach($membrane->id, ['model_type' => Membrane::class]);
+
+    $this->get(route('public.download', ['hash' => $file->hash]))
+        ->assertOk()
+        ->assertDownload('molmedb_DOPC_DPPC_export.csv');
+});
+
+test('a prediction file whose name holds a slash is downloaded', function (string $routeName) {
+    $path = 'predictions/'.uniqid('file_', true).'.inp';
+    Storage::disk('public')->put($path, 'cosmo input');
+    $file = PredictionFile::query()->create([
+        'type' => PredictionFile::TYPE_RESULT_COSMO_XML,
+        'name' => 'DOPC/DPPC\\cosmo',
+        'mime' => 'text/plain',
+        'storage' => 'public',
+        'path' => $path,
+        'hash' => md5($path),
+    ]);
+
+    $this->get(route($routeName, ['hash' => $file->hash]))
+        ->assertOk()
+        ->assertDownload('DOPC_DPPC_cosmo.inp');
+})->with([
+    'prediction file' => 'public.download-prediction',
+    'prediction result' => 'predictionResult.download',
+]);
 
 test('an unknown hash gives not found', function () {
     $this->get(route('public.download', ['hash' => md5('missing')]))->assertNotFound();

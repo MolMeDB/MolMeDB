@@ -24,6 +24,8 @@ class FlushQueuedNotifications extends Command
 {
     private const LABEL_LIMIT = 120;
 
+    private const DETAIL_LIMIT = 400;
+
     protected $signature = 'notifications:flush-queued';
 
     protected $description = 'Sends batched notifications whose window has elapsed, clustering same-type events for the same recipient into one message.';
@@ -114,11 +116,31 @@ class FlushQueuedNotifications extends Command
                     ? sprintf('<a href="%s">%s</a>', e($url), $label)
                     : $label;
 
-                return "<li>{$content}</li>";
+                return '<li>'.$content.self::formatDetails($data['details'] ?? null).'</li>';
             })
             ->implode("\n");
 
         return new HtmlString("<ul style=\"padding-left:20px;margin:8px 0;\">\n".$rows."\n</ul>");
+    }
+
+    /**
+     * The lines an event adds under its label (the job-failure notification
+     * puts the error, the time and the record there), as label: value, both
+     * escaped like the label. On one line of HTML, so the row stays one
+     * block in the Markdown mail.
+     */
+    private static function formatDetails(mixed $details): string
+    {
+        if (! is_array($details)) {
+            return '';
+        }
+
+        return collect($details)
+            ->filter(fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && filled((string) $value))
+            ->map(fn (mixed $value, string $key): string => '<br><small><strong>'
+                .self::escapeLabel($key).':</strong> '
+                .self::escapeLabel((string) $value, self::DETAIL_LIMIT).'</small>')
+            ->implode('');
     }
 
     /**
@@ -127,9 +149,9 @@ class FlushQueuedNotifications extends Command
      * characters as entities a label cannot leave its list row or become a
      * link or an image.
      */
-    private static function escapeLabel(string $label): string
+    private static function escapeLabel(string $label, int $limit = self::LABEL_LIMIT): string
     {
-        $escaped = e(Str::limit(Str::squish($label), self::LABEL_LIMIT));
+        $escaped = e(Str::limit(Str::squish($label), $limit));
 
         return preg_replace_callback('/[\\\\`*_\\[\\]()!]/', fn (array $match): string => '&#'.ord($match[0]).';', $escaped) ?? '';
     }

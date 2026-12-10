@@ -86,6 +86,20 @@ test('a failed query is kept without its SQL and the values in it', function () 
         ->and(json_encode($error->getAttributes()))->not->toContain('SECRET-MOLFILE')->not->toContain('molfile_3d');
 });
 
+test('credentials, secret parameters and bearer tokens are masked in the summary', function (string $message, string $summary) {
+    expect(ApplicationErrorRecorder::summarize(new RuntimeException($message)))->toBe($summary);
+})->with([
+    'address with a user and password' => ['GET https://molmedb:s3cret@api.example.org/v1 failed', 'GET https://[credentials]@api.example.org/v1 failed'],
+    'secret query parameters' => ['GET https://api.example.org/v1?id=4&api_key=k3y&access_token=t0k failed', 'GET https://api.example.org/v1?id=4&api_key=[hidden]&access_token=[hidden] failed'],
+    'bearer token' => ['401 for Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', '401 for Authorization: [hidden]'],
+    'bearer token elsewhere' => ['sent Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', 'sent Bearer [hidden]'],
+    'address with a password only' => ['Connection to redis://:s3cret@redis:6379 refused', 'Connection to redis://[credentials]@redis:6379 refused'],
+    'secrets as JSON or a header' => ['{"password":"hunter2","client_secret": "abc123"} X-Api-Key: k3y', '{"password":"[hidden]","client_secret": "[hidden]"} X-Api-Key: [hidden]'],
+    'authorization header with a token' => ['Authorization: token ghp_abcdef123456 refused', 'Authorization: [hidden] refused'],
+    'bytes that are not UTF-8' => ["Invalid cell \xC3\x28 on row 2", 'Invalid cell ?( on row 2'],
+    'an ordinary message' => ['Detailed validation failed: row 2 has no membrane.', 'Detailed validation failed: row 2 has no membrane.'],
+]);
+
 test('errors are counted for each day apart', function () {
     $recorder = app(ApplicationErrorRecorder::class);
 

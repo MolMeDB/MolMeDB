@@ -47,6 +47,7 @@ function failScheduledTask(string $description, int $exitCode, Throwable $except
 }
 
 test('a failed scheduled task is logged and reported to system monitors', function () {
+    $this->travelTo(now()->setDateTime(2026, 12, 10, 14, 35, 12));
     $monitor = createScheduledTaskMonitor();
     $bystander = User::factory()->create();
 
@@ -71,7 +72,12 @@ test('a failed scheduled task is logged and reported to system monitors', functi
         ->and($queued->first()->event)->toBe('system.admin.job_failed')
         ->and($queued->first()->data)->toBe([
             'label' => 'Scheduled task: Full database backup',
-            'error' => 'pg_dump: error: connection refused',
+            'error' => 'RuntimeException: pg_dump: error: connection refused',
+            'details' => [
+                'Error' => 'RuntimeException: pg_dump: error: connection refused',
+                'Failed at' => '2026-12-10 14:35:12 '.now()->format('T'),
+                'Exit code' => '1',
+            ],
         ])
         ->and(QueuedNotification::query()->where('notifiable_id', $bystander->id)->exists())->toBeFalse();
 });
@@ -88,7 +94,7 @@ test('repeated failures of a task are logged once but every one is reported', fu
         ->and(QueuedNotification::query()->count())->toBe(3);
 });
 
-test('a long error is shortened in the log and the notification', function () {
+test('a long error is shortened in the log and more in the notification, which goes out by e-mail', function () {
     createScheduledTaskMonitor();
 
     failScheduledTask('Full database backup', 1, new RuntimeException(str_repeat('x', 1500)));
@@ -96,5 +102,16 @@ test('a long error is shortened in the log and the notification', function () {
     $error = Activity::query()->where('event', 'scheduled_task_failed')->sole()->properties['error'];
 
     expect($error)->toBe(str_repeat('x', 1000).'...')
-        ->and(QueuedNotification::query()->sole()->data['error'])->toBe($error);
+        ->and(QueuedNotification::query()->sole()->data['error'])->toBe('RuntimeException: '.str_repeat('x', 300).'…');
+});
+
+test('a password in the error of a task does not reach the notification', function () {
+    createScheduledTaskMonitor();
+
+    failScheduledTask('Remote backup', 1, new RuntimeException('Upload to sftp://backup:Pa55word@store.example.org/db failed.'));
+
+    $data = QueuedNotification::query()->sole()->data;
+
+    expect($data['error'])->toBe('RuntimeException: Upload to sftp://[credentials]@store.example.org/db failed.')
+        ->and($data['details']['Error'])->toBe($data['error']);
 });

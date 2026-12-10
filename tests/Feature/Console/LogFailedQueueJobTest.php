@@ -12,11 +12,13 @@ use App\Models\QueuedNotification;
 use App\Models\Role;
 use App\Models\UploadQueue;
 use App\Models\User;
+use App\Models\UserNotification;
 use App\Notifications\TemplatedNotification;
 use App\Services\AdminUrlGenerator;
 use Illuminate\Contracts\Queue\Job as JobContract;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Jobs\Job;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
@@ -163,6 +165,47 @@ test('passwords, tokens and e-mail addresses in the error do not reach the notif
         ->and($data['error'])->not->toContain('someone@example.org')
         ->and($data['error'])->toContain('api_key=[hidden]&id=4')
         ->and($data['details']['Error'])->toBe($data['error']);
+});
+
+test('an error that is not UTF-8 still reaches the monitors', function () {
+    createQueueJobMonitor();
+
+    failQueueJob(new ProcessUploadQueueRecord(1), new RuntimeException("Invalid cell \xC3\x28 on row 2"));
+
+    expect(QueuedNotification::query()->sole()->data['error'])->toBe('RuntimeException: Invalid cell ?( on row 2');
+});
+
+test('the upload of an encrypted job is named too', function () {
+    createQueueJobMonitor();
+    $command = new ProcessUploadQueueRecord(987654);
+    $payload = json_encode([
+        'uuid' => '6c1f4f2e-0d3a-4b8e-9a51-2f0c6b7d9e10',
+        'displayName' => ProcessUploadQueueRecord::class,
+        'job' => 'Illuminate\Queue\CallQueuedHandler@call',
+        'data' => ['commandName' => ProcessUploadQueueRecord::class, 'command' => encrypt(serialize($command))],
+    ], JSON_THROW_ON_ERROR);
+
+    event(new JobFailed('redis', new SyncJob(app(), $payload, 'redis', 'upload'), new RuntimeException('Failed.')));
+
+    expect(QueuedNotification::query()->sole()->data['label'])->toBe('Queue job: ProcessUploadQueueRecord (upload #987654)');
+});
+
+test('a push about many failed jobs stays within what a push can carry', function () {
+    $monitor = createQueueJobMonitor();
+
+    foreach (range(1, 12) as $number) {
+        failQueueJob(new ProcessUploadQueueRecord($number), new RuntimeException(str_repeat('Import failed. ', 40)));
+    }
+
+    $this->travel(11)->minutes();
+    $this->artisan(FlushQueuedNotifications::class)->assertSuccessful();
+
+    $notification = UserNotification::query()->where('user_id', $monitor->id)->sole();
+    $push = (new TemplatedNotification($notification->title, $notification->body))->toWebPush($monitor);
+
+    expect(strlen($notification->body))->toBeGreaterThan(4078)
+        ->and(mb_strlen($push->body))->toBeLessThanOrEqual(501)
+        ->and($push->body)->toContain('ProcessUploadQueueRecord (upload #1) Error: RuntimeException');
 });
 
 test('the e-mail and the in-app message list the details of every failed job, escaped and without the stack trace', function () {

@@ -24,7 +24,7 @@ class LogFailedQueueJob
     public function handle(JobFailed $event): void
     {
         $jobName = $event->job->resolveName();
-        $error = Str::limit($event->exception->getMessage(), 1000, '...');
+        $error = Str::limit(mb_scrub($event->exception->getMessage(), 'UTF-8'), 1000, '...');
 
         $this->logger->logThrottled(
             event: 'queue_job_failed',
@@ -43,8 +43,26 @@ class LogFailedQueueJob
         $this->notificationService->sendToPermission(
             PermissionEnums::SYSTEM_MONITOR->value,
             NotificationTemplate::KEY_SYSTEM_ADMIN_JOB_FAILED,
-            $this->notificationData($event, $jobName),
+            $this->safeNotificationData($event, $jobName),
         );
+    }
+
+    /**
+     * The details must not cost the notification: should gathering them
+     * fail, the monitors are told at least which job failed.
+     *
+     * @return array<string, mixed>
+     */
+    private function safeNotificationData(JobFailed $event, string $jobName): array
+    {
+        try {
+            return $this->notificationData($event, $jobName);
+        } catch (Throwable) {
+            return [
+                'label' => 'Queue job: '.class_basename($jobName),
+                'error' => class_basename($event->exception),
+            ];
+        }
     }
 
     /**

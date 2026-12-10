@@ -9,6 +9,7 @@ use App\Services\NotificationService;
 use App\Services\SystemActivityLogger;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Support\Str;
+use Throwable;
 
 class LogFailedScheduledTask
 {
@@ -20,7 +21,7 @@ class LogFailedScheduledTask
     public function handle(ScheduledTaskFailed $event): void
     {
         $task = $event->task->getSummaryForDisplay();
-        $error = Str::limit($event->exception->getMessage(), 1000, '...');
+        $error = Str::limit(mb_scrub($event->exception->getMessage(), 'UTF-8'), 1000, '...');
 
         $this->logger->logThrottled(
             event: 'scheduled_task_failed',
@@ -37,8 +38,26 @@ class LogFailedScheduledTask
         $this->notificationService->sendToPermission(
             PermissionEnums::SYSTEM_MONITOR->value,
             NotificationTemplate::KEY_SYSTEM_ADMIN_JOB_FAILED,
-            $this->notificationData($event, $task),
+            $this->safeNotificationData($event, $task),
         );
+    }
+
+    /**
+     * The details must not cost the notification: should gathering them
+     * fail, the monitors are told at least which task failed.
+     *
+     * @return array<string, mixed>
+     */
+    private function safeNotificationData(ScheduledTaskFailed $event, string $task): array
+    {
+        try {
+            return $this->notificationData($event, $task);
+        } catch (Throwable) {
+            return [
+                'label' => 'Scheduled task: '.$task,
+                'error' => class_basename($event->exception),
+            ];
+        }
     }
 
     /**

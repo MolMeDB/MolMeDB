@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Services\External\Chemical\Chebi\Chebi;
 use App\Services\External\Chemical\Unichem\Unichem;
+use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Support\Facades\Cache;
 use Modules\Rdkit\Rdkit;
 
@@ -12,9 +13,9 @@ class UploadQueueExternalLookupCache
     private const TTL_SECONDS = 172800;
 
     /**
-     * A negative answer may come from an outage of the external service
-     * rather than from invalid input (the clients return null/false for
-     * both), so it is kept only briefly.
+     * A negative answer is kept only briefly: RDKit answers an outage like an
+     * invalid SMILES. The other lookups throw ExternalServiceUnavailableException
+     * on an outage, which remember() never caches.
      */
     private const NEGATIVE_TTL_SECONDS = 600;
 
@@ -38,6 +39,9 @@ class UploadQueueExternalLookupCache
         return is_string($value) && trim($value) !== '' ? $value : null;
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when UniChem could not tell whether the identifier exists
+     */
     public function unichemIdentifierExists(int $source, string $identifier): bool
     {
         $identifier = trim($identifier);
@@ -45,11 +49,18 @@ class UploadQueueExternalLookupCache
             return false;
         }
 
-        return (bool) $this->remember("unichem:{$source}:identifier-exists", $identifier, function () use ($source, $identifier): bool {
-            return (new Unichem)->getChemicalBySourceId($source, $identifier)?->inchi !== null;
-        });
+        try {
+            return (bool) $this->remember("unichem:{$source}:identifier-exists", $identifier, function () use ($source, $identifier): bool {
+                return (new Unichem)->getChemicalBySourceId($source, $identifier)?->inchi !== null;
+            });
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("Identifier '{$identifier}'");
+        }
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when ChEBI could not tell whether the identifier exists
+     */
     public function chebiIdentifierExists(string $identifier): bool
     {
         $identifier = trim($identifier);
@@ -57,11 +68,18 @@ class UploadQueueExternalLookupCache
             return false;
         }
 
-        return (bool) $this->remember('chebi:identifier-exists', $identifier, function () use ($identifier): bool {
-            return (new Chebi)->existsById($identifier);
-        });
+        try {
+            return (bool) $this->remember('chebi:identifier-exists', $identifier, function () use ($identifier): bool {
+                return (new Chebi)->existsById($identifier);
+            });
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("ChEBI ID '{$identifier}'");
+        }
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when the lookup throws it; it is not cached
+     */
     public function publicationReferenceExists(string $reference, callable $lookup): bool
     {
         $reference = trim($reference);
@@ -82,6 +100,7 @@ class UploadQueueExternalLookupCache
             return $payload['value'];
         }
 
+        // An exception of the callback (an outage) leaves nothing cached.
         $value = $callback();
         $store->put($key, ['value' => $value], $value ? self::TTL_SECONDS : self::NEGATIVE_TTL_SECONDS);
 

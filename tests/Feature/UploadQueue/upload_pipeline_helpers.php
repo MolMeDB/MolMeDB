@@ -7,9 +7,11 @@ use App\Models\File;
 use App\Models\UploadQueue;
 use App\Models\User;
 use App\ValueObjects\UploadQueueConfig;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Fakes the chemistry services the upload pipeline calls. RDKit returns the
@@ -20,6 +22,9 @@ use Illuminate\Support\Facades\Storage;
  * $knownUnichemIds, and UniChem's reachability follows $unichemReachable.
  * UniProt knows every accession it is asked for. A SMILES in $canonicalForms
  * gets the form given there instead (two notations of one molecule, say).
+ * EuropePMC ($europePmc) and ChEBI ($chebi) know every PubMed ID and ChEBI
+ * ID asked for while 'up', answer 404 while 'missing', 503 while 'down' and
+ * not at all while 'timeout'.
  *
  * @param  array<int, string>  $invalidSmiles
  * @param  array<int, string>  $knownUnichemIds
@@ -31,6 +36,8 @@ function fakeUploadChemistryServices(
     bool $unichemReachable = true,
     string $canonicalPrefix = 'canon:',
     array $canonicalForms = [],
+    string $europePmc = 'up',
+    string $chebi = 'up',
 ): void {
     // The fake reads its settings from config at request time, so calling this
     // again within a test changes them (another Http::fake() callback would
@@ -41,6 +48,8 @@ function fakeUploadChemistryServices(
         'unichem_reachable' => $unichemReachable,
         'canonical_prefix' => $canonicalPrefix,
         'canonical_forms' => $canonicalForms,
+        'europe_pmc' => $europePmc,
+        'chebi' => $chebi,
     ]);
 
     if (config('testing.upload_chemistry_faked')) {
@@ -52,6 +61,7 @@ function fakeUploadChemistryServices(
     config()->set('services.cdk_depict_url', 'https://cdk-depict.test');
     config()->set('services.unichem.base_api_url', 'https://unichem.test/api');
     config()->set('services.chebi.base_api_url', 'https://chebi.test/api');
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
 
     resetApiRouteRdkitState();
     resetApiRouteCdkDepictState();
@@ -63,8 +73,28 @@ function fakeUploadChemistryServices(
             'unichem_reachable' => $unichemReachable,
             'canonical_prefix' => $canonicalPrefix,
             'canonical_forms' => $canonicalForms,
+            'europe_pmc' => $europePmc,
+            'chebi' => $chebi,
         ] = config('testing.upload_chemistry');
         $url = $request->url();
+
+        if (str_starts_with($url, 'https://europepmc.test/article/MED/')) {
+            $pmid = basename((string) parse_url($url, PHP_URL_PATH));
+
+            return fakeLookupServiceAnswer($europePmc, ['result' => [
+                'id' => $pmid,
+                'source' => 'MED',
+                'pmid' => $pmid,
+                'title' => "Article {$pmid}",
+                'journalInfo' => ['journal' => ['title' => 'Biophysical Journal'], 'yearOfPublication' => 2023],
+            ]]);
+        }
+
+        if (str_starts_with($url, 'https://chebi.test/api/compound/')) {
+            $chebiId = 'CHEBI:'.Str::before(Str::after($url, 'compound/'), '?');
+
+            return fakeLookupServiceAnswer($chebi, ['chebi_accession' => $chebiId, 'id' => (int) Str::after($chebiId, ':')]);
+        }
 
         if (str_starts_with($url, 'https://rdkit.test/structure/canonize')) {
             $smiles = (string) ($request->data()['smi'] ?? '');
@@ -92,6 +122,22 @@ function fakeUploadChemistryServices(
 
         return Http::response([], 200);
     });
+}
+
+/**
+ * The answer of a faked lookup service in the given state ('up', 'missing',
+ * 'down' or 'timeout'), with $record as the record it knows while 'up'.
+ *
+ * @param  array<string, mixed>  $record
+ */
+function fakeLookupServiceAnswer(string $state, array $record): mixed
+{
+    return match ($state) {
+        'up' => Http::response($record),
+        'missing' => Http::response(['error' => 'not found'], 404),
+        'down' => Http::response('Service unavailable', 503),
+        'timeout' => throw new ConnectionException('cURL error 28: Operation timed out after 10002 milliseconds'),
+    };
 }
 
 /**

@@ -4,6 +4,7 @@ use App\Rules\UploadFile\ActiveInteractions\ColumnTarget;
 use App\Services\External\Chemical\Chebi\Chebi;
 use App\Services\External\Chemical\Unichem\Unichem;
 use App\Services\External\Chemical\Unichem\UnichemUnavailableException;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\External\Protein\Uniprot;
 use App\Services\UploadQueueExternalLookupCache;
 use Illuminate\Http\Client\ConnectionException;
@@ -191,18 +192,41 @@ test('ChEBI accepts the identifier with or without its prefix', function (string
     expect((new Chebi)->existsById($identifier))->toBeTrue();
 })->with(['CHEBI:15365', 'chebi:15365', '15365', ' CHEBI:15365 ']);
 
-test('ChEBI has no record when the service answers with an error or not at all', function (Closure $response) {
+test('ChEBI has no record when the service answers that it has none', function (Closure $response) {
     Http::fake(['https://chebi.test/*' => $response()]);
 
     expect((new Chebi)->getById('CHEBI:999999999'))->toBeNull()
         ->and((new Chebi)->existsById('CHEBI:999999999'))->toBeFalse();
 })->with([
     'unknown compound (404)' => [fn () => Http::response(externalFixture('chebi-not-found'), 404)],
-    'server error' => [fn () => Http::response('Service unavailable', 503)],
     'empty body' => [fn () => Http::response('', 200)],
     'a JSON string' => [fn () => Http::response('"maintenance"', 200)],
     'JSON that is no compound' => [fn () => Http::response(['error' => 'maintenance'], 200)],
     'a compound of the wrong shape' => [fn () => Http::response(['chebi_accession' => 'CHEBI:1', 'id' => 'abc'], 200)],
+]);
+
+test('a ChEBI outage is reported instead of being read as an unknown identifier', function (Closure $response) {
+    $serviceUp = false;
+    Http::fake(['https://chebi.test/*' => function () use (&$serviceUp, $response) {
+        $answer = $serviceUp ? Http::response(externalFixture('chebi-compound-15365')) : $response();
+
+        return $answer instanceof Closure ? $answer() : $answer;
+    }]);
+
+    expect(fn () => (new Chebi)->existsById('CHEBI:15365'))
+        ->toThrow(ExternalServiceUnavailableException::class);
+
+    // The lookup of a validated upload fails with it, so nothing is cached
+    // and the upload is not told that its identifier does not exist.
+    expect(fn () => app(UploadQueueExternalLookupCache::class)->chebiIdentifierExists('CHEBI:15365'))
+        ->toThrow(ExternalServiceUnavailableException::class, "ChEBI ID 'CHEBI:15365' could not be verified because ChEBI could not be reached");
+
+    $serviceUp = true;
+
+    expect(app(UploadQueueExternalLookupCache::class)->chebiIdentifierExists('CHEBI:15365'))->toBeTrue();
+})->with([
+    'server error' => [fn () => Http::response('Service unavailable', 503)],
+    'rate limited' => [fn () => Http::response('', 429)],
     'no connection' => [fn () => failingConnection()],
 ]);
 
@@ -291,7 +315,12 @@ test('UniChem has no compound when the service answers with an error or not at a
 ]);
 
 test('a UniChem outage is reported instead of being read as an unknown identifier', function (Closure $response) {
-    Http::fake(['https://unichem.test/*' => $response()]);
+    $serviceUp = false;
+    Http::fake(['https://unichem.test/*' => function () use (&$serviceUp, $response) {
+        $answer = $serviceUp ? Http::response(externalFixture('unichem-compound-chembl25')) : $response();
+
+        return $answer instanceof Closure ? $answer() : $answer;
+    }]);
 
     expect(fn () => (new Unichem)->getChemicalBySourceId(Unichem::SOURCE_CHEMBL, 'CHEMBL25'))
         ->toThrow(UnichemUnavailableException::class);
@@ -299,9 +328,11 @@ test('a UniChem outage is reported instead of being read as an unknown identifie
     // The lookup of a validated upload fails with it, so nothing is cached
     // and the upload is not told that its identifiers do not exist.
     expect(fn () => app(UploadQueueExternalLookupCache::class)->unichemIdentifierExists(Unichem::SOURCE_CHEMBL, 'CHEMBL25'))
-        ->toThrow(UnichemUnavailableException::class);
+        ->toThrow(ExternalServiceUnavailableException::class, "Identifier 'CHEMBL25' could not be verified because UniChem could not be reached");
 
-    Http::fake(['https://unichem.test/*' => Http::response(externalFixture('unichem-compound-chembl25'))]);
+    $serviceUp = true;
+
+    expect(app(UploadQueueExternalLookupCache::class)->unichemIdentifierExists(Unichem::SOURCE_CHEMBL, 'CHEMBL25'))->toBeTrue();
 })->with([
     'server error' => [fn () => Http::response('Internal error', 500)],
     'bad gateway' => [fn () => Http::response('', 502)],

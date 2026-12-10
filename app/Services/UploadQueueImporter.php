@@ -6,6 +6,7 @@ use App\Models\InteractionActive;
 use App\Models\InteractionPassive;
 use App\Models\Structure;
 use App\Models\UploadQueue;
+use App\Services\External\ExternalServiceUnavailableException;
 use DateTimeInterface;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -96,23 +97,30 @@ class UploadQueueImporter
             function (array $row, int $lineNumber) use ($record, &$summary, &$importedStructureIds, &$rowsSinceProgressSave, &$deferred, &$nextLine, $deadline): bool {
                 // The structure, protein and publication a row creates are stored
                 // with its interaction or not at all.
-                DB::transaction(function () use ($record, $row, &$summary, &$importedStructureIds): void {
-                    $payload = $this->payloadBuilder->passivePayload($record, $row);
-                    $summary['prepared_rows']++;
+                try {
+                    DB::transaction(function () use ($record, $row, &$summary, &$importedStructureIds): void {
+                        $payload = $this->payloadBuilder->passivePayload($record, $row);
+                        $summary['prepared_rows']++;
 
-                    if ($this->skipDuplicate($record, $payload, $summary)) {
-                        return;
-                    }
+                        if ($this->skipDuplicate($record, $payload, $summary)) {
+                            return;
+                        }
 
-                    $interaction = InteractionPassive::query()->create($payload);
-                    $this->duplicateChecker->remember($record, $interaction, $payload);
+                        $interaction = InteractionPassive::query()->create($payload);
+                        $this->duplicateChecker->remember($record, $interaction, $payload);
 
-                    $importedStructureIds[] = (int) $payload['structure_id'];
-                    $summary['created_rows']++;
-                    if (count($summary['sample_rows']) < 5) {
-                        $summary['sample_rows'][] = $payload;
-                    }
-                });
+                        $importedStructureIds[] = (int) $payload['structure_id'];
+                        $summary['created_rows']++;
+                        if (count($summary['sample_rows']) < 5) {
+                            $summary['sample_rows'][] = $payload;
+                        }
+                    });
+                } catch (ExternalServiceUnavailableException $exception) {
+                    // The rows before this one are imported, so a retry starts here.
+                    $this->saveImportProgress($record, $summary, $lineNumber);
+
+                    throw $exception->prefixed("Line {$lineNumber}: ");
+                }
 
                 $rowsSinceProgressSave++;
                 $nextLine = $lineNumber + 1;
@@ -189,23 +197,30 @@ class UploadQueueImporter
             function (array $row, int $lineNumber) use ($record, &$summary, &$importedStructureIds, &$rowsSinceProgressSave, &$deferred, &$nextLine, $deadline): bool {
                 // The structure, protein and publication a row creates are stored
                 // with its interaction or not at all.
-                DB::transaction(function () use ($record, $row, &$summary, &$importedStructureIds): void {
-                    $payload = $this->payloadBuilder->activePayload($record, $row);
-                    $summary['prepared_rows']++;
+                try {
+                    DB::transaction(function () use ($record, $row, &$summary, &$importedStructureIds): void {
+                        $payload = $this->payloadBuilder->activePayload($record, $row);
+                        $summary['prepared_rows']++;
 
-                    if ($this->skipDuplicate($record, $payload, $summary)) {
-                        return;
-                    }
+                        if ($this->skipDuplicate($record, $payload, $summary)) {
+                            return;
+                        }
 
-                    $interaction = InteractionActive::query()->create($payload);
-                    $this->duplicateChecker->remember($record, $interaction, $payload);
+                        $interaction = InteractionActive::query()->create($payload);
+                        $this->duplicateChecker->remember($record, $interaction, $payload);
 
-                    $importedStructureIds[] = (int) $payload['structure_id'];
-                    $summary['created_rows']++;
-                    if (count($summary['sample_rows']) < 5) {
-                        $summary['sample_rows'][] = $payload;
-                    }
-                });
+                        $importedStructureIds[] = (int) $payload['structure_id'];
+                        $summary['created_rows']++;
+                        if (count($summary['sample_rows']) < 5) {
+                            $summary['sample_rows'][] = $payload;
+                        }
+                    });
+                } catch (ExternalServiceUnavailableException $exception) {
+                    // The rows before this one are imported, so a retry starts here.
+                    $this->saveImportProgress($record, $summary, $lineNumber);
+
+                    throw $exception->prefixed("Line {$lineNumber}: ");
+                }
 
                 $rowsSinceProgressSave++;
                 $nextLine = $lineNumber + 1;

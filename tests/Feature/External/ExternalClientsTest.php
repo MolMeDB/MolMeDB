@@ -75,8 +75,6 @@ test('UniProt has no record when the service answers that it has none', function
 })->with([
     'unknown accession (404)' => [fn () => Http::response(externalFixture('uniprot-not-found'), 404)],
     'malformed accession (400)' => [fn () => Http::response(externalFixture('uniprot-invalid-accession'), 400)],
-    'empty body' => [fn () => Http::response('', 200)],
-    'not JSON' => [fn () => Http::response('<html>maintenance</html>', 200)],
     'JSON that is no entry' => [fn () => Http::response(['error' => 'maintenance'], 200)],
     'an entry of the wrong shape' => [fn () => Http::response(['primaryAccession' => 'P08183', 'entryType' => ['x']], 200)],
 ]);
@@ -91,6 +89,8 @@ test('a UniProt outage is reported instead of being read as an accession that do
 })->with([
     'bad gateway' => [fn () => Http::response('Bad gateway', 502), 'UniProt answered with HTTP 502'],
     'rate limited' => [fn () => Http::response('', 429), 'UniProt answered with HTTP 429'],
+    'a page that is not JSON' => [fn () => Http::response('<html>maintenance</html>', 200), 'UniProt answered with a page that is not JSON'],
+    'an empty page' => [fn () => Http::response('', 200), 'UniProt answered with a page that is not JSON'],
     'no connection' => [fn () => failingConnection(), 'UniProt did not answer'],
 ]);
 

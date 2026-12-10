@@ -138,6 +138,35 @@ test('a publication created with a PubMed ID is filled from EuropePMC with its a
         ->and($publication->authors->firstWhere('last_name', 'Roe')->affiliation)->toBe('Palacky University');
 });
 
+test('a publication created with a PubMed ID gets its authors from the one EuropePMC lookup, even if EuropePMC goes down after it', function () {
+    $answered = false;
+    Http::fake(['https://europepmc.test/article/MED/31000011*' => function () use (&$answered) {
+        if ($answered) {
+            return Http::response('Service unavailable', 503);
+        }
+        $answered = true;
+
+        return Http::response(['result' => publicationLookupEuropePmcRecord('31000011')]);
+    }]);
+    $this->actingAs(publicationLookupEditor());
+
+    Livewire::test(CreatePublication::class)
+        ->fillForm([
+            'citation' => 'Roe R: Passive transport again',
+            'identifier' => '31000011',
+            'identifier_source' => Sources::MED->value,
+            'doi' => '10.1000/epmc.31000011',
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $publication = Publication::query()->where('identifier', '31000011')->firstOrFail();
+
+    expect($publication->validated_at)->not->toBeNull()
+        ->and($publication->authors->sortBy('last_name')->pluck('full_name')->all())->toBe(['Poe P', 'Roe R'])
+        ->and(Http::recorded(fn ($request): bool => str_contains($request->url(), '/article/MED/31000011')))->toHaveCount(1);
+});
+
 test('a publication whose PubMed ID EuropePMC does not know is stored unvalidated with a warning', function () {
     publicationLookupFakeEuropePmcDetail('31000002');
     $this->actingAs(publicationLookupEditor());

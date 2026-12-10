@@ -450,6 +450,24 @@ test('an import that runs out of retries says which rows were imported', functio
         ->and(InteractionPassive::query()->where('dataset_id', $record->dataset_id)->count())->toBe(1);
 });
 
+test('an upload that runs out of job attempts during an outage says which service it waited for', function () {
+    fakeUploadChemistryServices(europePmc: 'down');
+    [$csv, $columns, $pmids] = referencedUploadCsv(1);
+    $record = createConfiguredUpload($csv, $columns);
+    $job = new ProcessUploadQueueRecord($record->id);
+    // This run is the job's last attempt.
+    $job->tries = 1;
+
+    dispatch_sync($job);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_ERROR)
+        ->and(uploadLogMessages($record))->toContain('Upload processing stopped because EuropePMC could not be reached and the upload has used all 1 attempts of its processing.')
+        ->and(uploadLogMessages($record))->toContain("Line 2: Publication reference '{$pmids[0]}' could not be verified")
+        ->and(uploadLogMessages($record))->not->toContain('attempted too many times');
+});
+
 test('a validation interrupted by an outage resumes at the row it could not check', function () {
     [$csv, $columns, $pmids] = referencedUploadCsv();
     // The first reference was found before EuropePMC went down.

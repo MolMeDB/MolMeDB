@@ -482,9 +482,17 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
             'message' => $exception->getMessage(),
         ]);
 
-        if ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES) {
+        // Every release counts against $tries, so a long upload hit by
+        // outages at many rows could run out of attempts before any one row
+        // runs out of retries; it stops here then, saying why, rather than
+        // with the queue's "attempted too many times".
+        $outOfAttempts = $this->attempts() >= $this->tries;
+
+        if ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES || $outOfAttempts) {
             $hours = (int) round(self::EXTERNAL_SERVICE_MAX_RETRIES * self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS / 3600);
-            $message = "Upload processing stopped because {$exception->service} could not be reached, not even after {$retries} retries over {$hours} hours. "
+            $message = ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES
+                    ? "Upload processing stopped because {$exception->service} could not be reached, not even after {$retries} retries over {$hours} hours. "
+                    : "Upload processing stopped because {$exception->service} could not be reached and the upload has used all {$this->tries} attempts of its processing. ")
                 .($importing && is_numeric($nextLine)
                     ? "The rows before line {$nextLine} were imported, the others were not."
                     : 'The uploaded data were not found invalid; please try the upload again later.')

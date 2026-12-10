@@ -106,8 +106,10 @@ class PredictionSmilesCanonicalizer
                 ? $validation['canonical_smiles'] ?? null
                 : null;
 
+            // An outage says nothing about the SMILES, so it is no
+            // ValidationException: the prediction worker would reject them.
             if (! $response instanceof Response || ExternalServiceUnavailableException::isOutage($response)) {
-                throw new RuntimeException('SMILES validation service is temporarily unavailable.');
+                throw new ExternalServiceUnavailableException('RDKit', 'SMILES validation service is temporarily unavailable.');
             }
 
             if (! is_array($validation)) {

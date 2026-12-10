@@ -55,7 +55,6 @@ class Uniprot
             ]),
         ]);
 
-        // Any other 200 body (a proxy or maintenance page) is not an entry.
         if (empty($response) || ! is_string($response['primaryAccession'] ?? null)) {
             return null;
         }
@@ -98,8 +97,17 @@ class Uniprot
             throw ExternalServiceUnavailableException::fromResponse(self::SERVICE, $response);
         }
 
-        $data = $response->successful() ? $response->json() : null;
+        if (! $response->successful()) {
+            return null;
+        }
 
-        return is_array($data) ? $data : null;
+        // A 200 page that is no JSON (a proxy or maintenance page) is no
+        // answer either.
+        $data = $response->json();
+        if (! is_array($data)) {
+            throw new ExternalServiceUnavailableException(self::SERVICE, self::SERVICE.' answered with a page that is not JSON.');
+        }
+
+        return $data;
     }
 }

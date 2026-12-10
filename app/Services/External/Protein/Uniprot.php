@@ -2,12 +2,16 @@
 
 namespace App\Services\External\Protein;
 
+use App\Services\External\ExternalServiceUnavailableException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class Uniprot
 {
+    private const SERVICE = 'UniProt';
+
     private string $apiUrl;
 
     /**
@@ -29,12 +33,17 @@ class Uniprot
     /**
      * A deleted accession still answers with an "Inactive" entry, so only an
      * active record counts as an existing protein.
+     *
+     * @throws ExternalServiceUnavailableException when UniProt gives no usable answer
      */
     public function existsById(string $uniprotId): bool
     {
         return $this->getById($uniprotId)?->isActive() ?? false;
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when UniProt gives no usable answer
+     */
     public function getById(string $uniprotId): ?UniprotRecord
     {
         $response = $this->makeRequest('/uniprotkb/'.rawurlencode($uniprotId), [
@@ -63,6 +72,9 @@ class Uniprot
         return ['fields' => implode(',', $fields)];
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when UniProt gives no usable answer
+     */
     private function makeRequest(string $endpoint, array $params = [], int $timeout = 5): ?array
     {
         $url = rtrim($this->apiUrl, '/').'/'.ltrim($endpoint, '/');
@@ -76,14 +88,18 @@ class Uniprot
                 // A 4xx answer is final; only an outage is worth a second try.
                 ->retry(2, 100, fn (Throwable $exception): bool => ! $exception instanceof RequestException || $exception->response->serverError(), throw: false)
                 ->get($url, $params);
-
-            if ($response->successful()) {
-                return $response->json();
-            }
-
-            return null;
-        } catch (Throwable) {
-            return null;
+        } catch (ConnectionException $exception) {
+            throw ExternalServiceUnavailableException::connectionFailed(self::SERVICE, $exception);
         }
+
+        // "Not found" is an answer; an outage is not, and must not be read
+        // as an accession that does not exist.
+        if (ExternalServiceUnavailableException::isOutage($response)) {
+            throw ExternalServiceUnavailableException::fromResponse(self::SERVICE, $response);
+        }
+
+        $data = $response->successful() ? $response->json() : null;
+
+        return is_array($data) ? $data : null;
     }
 }

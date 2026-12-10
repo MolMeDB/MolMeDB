@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Publications\Pages;
 
+use App\Filament\Resources\Publications\Pages\Concerns\LooksUpPublicationRecord;
 use App\Filament\Resources\Publications\PublicationResource;
 use App\Models\Author;
 use Filament\Notifications\Notification;
@@ -12,15 +13,17 @@ use Modules\References\EuropePMC\EuropePMC;
 
 class CreatePublication extends CreateRecord
 {
+    use LooksUpPublicationRecord;
+
     protected static string $resource = PublicationResource::class;
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        if (isset($data['identifier']) && isset($data['identifier_source'])) {
-            $service = new EuropePMC;
+        // An outage stops the creation (see lookUpPublicationRecord()).
+        $remoteRecord = $this->lookUpPublicationRecord($data);
 
-            // Find data on remote server and save all details
-            $record = $service->detail($data['identifier'], Sources::tryFrom($data['identifier_source']));
+        if (isset($data['identifier']) && isset($data['identifier_source'])) {
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;
@@ -39,8 +42,7 @@ class CreatePublication extends CreateRecord
                     ->send();
             }
         } elseif (isset($data['doi'])) {
-            $service = new CrossRef;
-            $record = $service->work($data['doi']);
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;

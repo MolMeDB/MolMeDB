@@ -3,6 +3,7 @@
 require_once __DIR__.'/upload_pipeline_helpers.php';
 
 use App\Services\External\Chemical\Unichem\Unichem;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\UploadQueueExternalLookupCache;
 use Illuminate\Support\Facades\Http;
 
@@ -62,3 +63,17 @@ test('a failed lookup is retried after ten minutes instead of being cached for t
     app()->forgetScopedInstances();
     expect(app(UploadQueueExternalLookupCache::class)->canonicalSmiles('CCO'))->toBe('canon:CCO');
 });
+
+test('an RDKit outage is reported instead of calling the SMILES invalid, and is not cached', function (string $outage, string $reason) {
+    fakeUploadChemistryServices(rdkit: $outage);
+
+    expect(fn () => app(UploadQueueExternalLookupCache::class)->canonicalSmiles('CCO'))
+        ->toThrow(ExternalServiceUnavailableException::class, "SMILES 'CCO' could not be verified because RDKit could not be reached ({$reason}).");
+
+    fakeUploadChemistryServices();
+
+    expect(app(UploadQueueExternalLookupCache::class)->canonicalSmiles('CCO'))->toBe('canon:CCO');
+})->with([
+    'server error (503)' => ['down', 'RDKit answered with HTTP 503'],
+    'timeout' => ['timeout', 'RDKit did not answer'],
+]);

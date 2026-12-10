@@ -334,3 +334,24 @@ test('a prediction without a structure to import is given up after a few attempt
     expect($prediction->refresh()->state)->toBe(Prediction::STATE_ERROR)
         ->and(collect($prediction->logs)->last()['message'])->toStartWith('Prediction structure has no canonical SMILES. Given up');
 });
+
+test('the import job stops its batch while RDKit is unreachable and imports it on the next run', function () {
+    fakeUploadChemistryServices(rdkit: 'down');
+    $first = createFinishedPrediction(smiles: 'CCO');
+    $this->travel(1)->minute();
+    $second = createFinishedPrediction(smiles: 'CCN');
+
+    (new ImportFinishedPredictionResults)->handle(app(PredictionResultImporter::class));
+
+    expect($first->refresh()->step)->toBe(Prediction::STEP_RESULT_PARSE)
+        ->and($first->state)->toBe(Prediction::STATE_FINISHED)
+        ->and(collect($first->logs)->last()['message'] ?? '')->toContain('could not be verified because RDKit could not be reached')
+        // The rest of the batch is left for the next run instead of waiting for the same outage.
+        ->and($second->refresh()->logs ?? [])->toBeEmpty();
+
+    fakeUploadChemistryServices();
+    (new ImportFinishedPredictionResults)->handle(app(PredictionResultImporter::class));
+
+    expect($first->refresh()->step)->toBe(Prediction::STEP_RESULT_DB_STORE)
+        ->and($second->refresh()->step)->toBe(Prediction::STEP_RESULT_DB_STORE);
+});

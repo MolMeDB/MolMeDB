@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
  * gets the form given there instead (two notations of one molecule, say).
  * EuropePMC ($europePmc) and ChEBI ($chebi) know every PubMed ID and ChEBI
  * ID asked for while 'up', answer 404 while 'missing', 503 while 'down' and
+ * not at all while 'timeout'; RDKit ($rdkit) answers 503 while 'down' and
  * not at all while 'timeout'.
  *
  * @param  array<int, string>  $invalidSmiles
@@ -38,6 +39,7 @@ function fakeUploadChemistryServices(
     array $canonicalForms = [],
     string $europePmc = 'up',
     string $chebi = 'up',
+    string $rdkit = 'up',
 ): void {
     // The fake reads its settings from config at request time, so calling this
     // again within a test changes them (another Http::fake() callback would
@@ -50,6 +52,7 @@ function fakeUploadChemistryServices(
         'canonical_forms' => $canonicalForms,
         'europe_pmc' => $europePmc,
         'chebi' => $chebi,
+        'rdkit' => $rdkit,
     ]);
 
     if (config('testing.upload_chemistry_faked')) {
@@ -75,6 +78,7 @@ function fakeUploadChemistryServices(
             'canonical_forms' => $canonicalForms,
             'europe_pmc' => $europePmc,
             'chebi' => $chebi,
+            'rdkit' => $rdkit,
         ] = config('testing.upload_chemistry');
         $url = $request->url();
 
@@ -99,8 +103,13 @@ function fakeUploadChemistryServices(
         if (str_starts_with($url, 'https://rdkit.test/structure/canonize')) {
             $smiles = (string) ($request->data()['smi'] ?? '');
 
+            if ($rdkit !== 'up') {
+                return fakeLookupServiceAnswer($rdkit, []);
+            }
+
+            // RDKit answers a SMILES it cannot read with 422.
             return in_array($smiles, $invalidSmiles, true)
-                ? Http::response(['data' => null], 200)
+                ? Http::response(['error' => 'smi'], 422)
                 : Http::response(['data' => $canonicalForms[$smiles] ?? $canonicalPrefix.$smiles], 200);
         }
 

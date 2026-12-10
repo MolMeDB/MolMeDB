@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -105,7 +106,7 @@ class PredictionSmilesCanonicalizer
                 ? $validation['canonical_smiles'] ?? null
                 : null;
 
-            if (! $response instanceof Response || $response->serverError()) {
+            if (! $response instanceof Response || ExternalServiceUnavailableException::isOutage($response)) {
                 throw new RuntimeException('SMILES validation service is temporarily unavailable.');
             }
 

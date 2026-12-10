@@ -67,7 +67,7 @@ test('a deleted UniProt entry does not count as an existing protein', function (
         ->and((new Uniprot)->existsById('Q00015'))->toBeFalse();
 });
 
-test('UniProt has no record when the service answers with an error or not at all', function (Closure $response) {
+test('UniProt has no record when the service answers that it has none', function (Closure $response) {
     Http::fake(['https://uniprot.test/*' => $response()]);
 
     expect((new Uniprot)->getById('P08183'))->toBeNull()
@@ -75,12 +75,23 @@ test('UniProt has no record when the service answers with an error or not at all
 })->with([
     'unknown accession (404)' => [fn () => Http::response(externalFixture('uniprot-not-found'), 404)],
     'malformed accession (400)' => [fn () => Http::response(externalFixture('uniprot-invalid-accession'), 400)],
-    'server error' => [fn () => Http::response('Bad gateway', 502)],
     'empty body' => [fn () => Http::response('', 200)],
     'not JSON' => [fn () => Http::response('<html>maintenance</html>', 200)],
     'JSON that is no entry' => [fn () => Http::response(['error' => 'maintenance'], 200)],
     'an entry of the wrong shape' => [fn () => Http::response(['primaryAccession' => 'P08183', 'entryType' => ['x']], 200)],
-    'no connection' => [fn () => failingConnection()],
+]);
+
+test('a UniProt outage is reported instead of being read as an accession that does not exist', function (Closure $response, string $reason) {
+    Http::fake(['https://uniprot.test/*' => $response()]);
+
+    expect(fn () => (new Uniprot)->existsById('P08183'))
+        ->toThrow(ExternalServiceUnavailableException::class, $reason)
+        ->and(fn () => ColumnTarget::make()->validate('target', 'P08183.3', fn () => null))
+        ->toThrow(ExternalServiceUnavailableException::class, "Uniprot ID 'P08183.3' could not be verified because UniProt could not be reached ({$reason}).");
+})->with([
+    'bad gateway' => [fn () => Http::response('Bad gateway', 502), 'UniProt answered with HTTP 502'],
+    'rate limited' => [fn () => Http::response('', 429), 'UniProt answered with HTTP 429'],
+    'no connection' => [fn () => failingConnection(), 'UniProt did not answer'],
 ]);
 
 test('the target column looks up the accession without its version or chain suffix', function (string $value, string $requested) {
@@ -351,7 +362,7 @@ test('an unknown identifier is asked once', function () {
 test('a failing service is asked a second time', function () {
     Http::fake(['https://uniprot.test/*' => Http::response('', 503)]);
 
-    (new Uniprot)->getById('P08183');
+    expect(fn () => (new Uniprot)->getById('P08183'))->toThrow(ExternalServiceUnavailableException::class);
 
     Http::assertSentCount(2);
 });

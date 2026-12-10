@@ -6,6 +6,7 @@ use App\Services\External\Chemical\Chebi\Chebi;
 use App\Services\External\Chemical\Unichem\Unichem;
 use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Modules\Rdkit\Rdkit;
 
 class UploadQueueExternalLookupCache
@@ -13,12 +14,15 @@ class UploadQueueExternalLookupCache
     private const TTL_SECONDS = 172800;
 
     /**
-     * A negative answer is kept only briefly: RDKit answers an outage like an
-     * invalid SMILES. The other lookups throw ExternalServiceUnavailableException
-     * on an outage, which remember() never caches.
+     * A negative answer is kept only briefly, so that a record published
+     * meanwhile is found soon. An outage is no negative answer: the lookups
+     * throw ExternalServiceUnavailableException, which remember() never caches.
      */
     private const NEGATIVE_TTL_SECONDS = 600;
 
+    /**
+     * @throws ExternalServiceUnavailableException when RDKit could not tell whether the SMILES is valid
+     */
     public function canonicalSmiles(string $smiles): ?string
     {
         $smiles = trim($smiles);
@@ -30,11 +34,13 @@ class UploadQueueExternalLookupCache
         // so their key keeps the case. "v2" dropped entries cached under the old
         // case-insensitive key, which could hold another molecule's form; the
         // form of the RDKit service in the key drops those of an older form.
-        $value = $this->remember('rdkit:canonical-smiles:v2:'.Rdkit::CANONICAL_SMILES_FORM, $smiles, function () use ($smiles): ?string {
-            $canonicalSmiles = (new Rdkit)->canonize_smiles($smiles);
-
-            return is_string($canonicalSmiles) && trim($canonicalSmiles) !== '' ? $canonicalSmiles : null;
-        }, caseSensitive: true);
+        try {
+            $value = $this->remember('rdkit:canonical-smiles:v2:'.Rdkit::CANONICAL_SMILES_FORM, $smiles, function () use ($smiles): ?string {
+                return (new Rdkit)->canonizeSmilesOrThrow($smiles);
+            }, caseSensitive: true);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("SMILES '".Str::limit($smiles, 100)."'");
+        }
 
         return is_string($value) && trim($value) !== '' ? $value : null;
     }

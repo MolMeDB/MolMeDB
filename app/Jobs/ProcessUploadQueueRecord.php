@@ -37,8 +37,9 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
     private const UNICHEM_RETRY_DELAY_SECONDS = 1800;
 
     /**
-     * An external lookup (EuropePMC, CrossRef, ChEBI, UniChem) that could not
-     * be reached is retried every 10 minutes, for 2 hours at most.
+     * An external lookup (EuropePMC, CrossRef, ChEBI, UniChem, UniProt, RDKit)
+     * that could not be reached is retried every 10 minutes, for 2 hours at
+     * most at the same row.
      */
     private const EXTERNAL_SERVICE_RETRY_DELAY_SECONDS = 600;
 
@@ -458,12 +459,19 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
      * An outage of an external service says nothing about the uploaded data,
      * so the job waits and retries (the validator and the importer saved a
      * checkpoint before the row they could not check). Only when the service
-     * stays unreachable does the upload fail, saying which service it was.
+     * stays unreachable at the same row does the upload fail, saying which
+     * service it was; an outage at a later row starts counting again.
      */
     private function waitForExternalService(UploadQueue $record, ExternalServiceUnavailableException $exception): void
     {
-        $retries = $record->config->externalServiceRetries();
-        $logType = $record->config->detailedValidationPassed()
+        $progress = $record->config->processingProgress();
+        $nextLine = $progress['next_line'] ?? null;
+        $position = ($progress['phase'] ?? 'start').':'.($nextLine ?? '-');
+        $retries = $record->config->externalServiceRetryPosition() === $position
+            ? $record->config->externalServiceRetries()
+            : 0;
+        $importing = $record->config->detailedValidationPassed();
+        $logType = $importing
             ? UploadQueueLogTypeEnums::UPLOAD_RUN
             : UploadQueueLogTypeEnums::VALIDATION_RUN;
 
@@ -477,7 +485,9 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
         if ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES) {
             $hours = (int) round(self::EXTERNAL_SERVICE_MAX_RETRIES * self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS / 3600);
             $message = "Upload processing stopped because {$exception->service} could not be reached, not even after {$retries} retries over {$hours} hours. "
-                .'The uploaded data were not found invalid; please try the upload again later.'
+                .($importing && is_numeric($nextLine)
+                    ? "The rows before line {$nextLine} were imported, the others were not."
+                    : 'The uploaded data were not found invalid; please try the upload again later.')
                 ."\n- ".$exception->getMessage();
 
             $record->transitionToState(
@@ -498,7 +508,7 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $record->config = $record->config->withExternalServiceRetries($retries + 1);
+        $record->config = $record->config->withExternalServiceRetries($retries + 1, $position);
         $record->save();
 
         $record->addStructuredLog(

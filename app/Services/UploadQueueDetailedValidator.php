@@ -204,8 +204,10 @@ class UploadQueueDetailedValidator
 
             $validator = Validator::make($row, $rules);
 
+            // The rules and the duplicate check both ask external services.
             try {
                 $failed = $validator->fails();
+                $duplicate = $failed ? null : $this->duplicateForRow($record, $row);
             } catch (ExternalServiceUnavailableException $exception) {
                 // The rows before this one are checked, so a retry starts here.
                 $this->saveProgress($record, $separator, $columnKeys, $firstDataLine, $currentLineNumber, $validatedRows, $processedRows, $skippedDuplicateRows, $errors, $rowErrors, $warnings);
@@ -228,7 +230,6 @@ class UploadQueueDetailedValidator
             $validatedRows++;
             $processedRows++;
             $rowsSinceProgressSave++;
-            $duplicate = $this->duplicateForRow($record, $row);
             if ($duplicate === null) {
                 if ($this->shouldSaveProgress($rowsSinceProgressSave, $deadline)) {
                     $this->saveProgress($record, $separator, $columnKeys, $firstDataLine, $currentLineNumber + 1, $validatedRows, $processedRows, $skippedDuplicateRows, $errors, $rowErrors, $warnings);

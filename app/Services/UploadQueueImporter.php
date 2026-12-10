@@ -116,8 +116,7 @@ class UploadQueueImporter
                         }
                     });
                 } catch (ExternalServiceUnavailableException $exception) {
-                    // The rows before this one are imported, so a retry starts here.
-                    $this->saveImportProgress($record, $summary, $lineNumber);
+                    $this->interruptImport($record, $summary, $lineNumber, $importedStructureIds);
 
                     throw $exception->prefixed("Line {$lineNumber}: ");
                 }
@@ -216,8 +215,7 @@ class UploadQueueImporter
                         }
                     });
                 } catch (ExternalServiceUnavailableException $exception) {
-                    // The rows before this one are imported, so a retry starts here.
-                    $this->saveImportProgress($record, $summary, $lineNumber);
+                    $this->interruptImport($record, $summary, $lineNumber, $importedStructureIds);
 
                     throw $exception->prefixed("Line {$lineNumber}: ");
                 }
@@ -297,6 +295,27 @@ class UploadQueueImporter
 
         if ($exitCode !== 0) {
             throw new RuntimeException('Imported interactions were saved, but internal structure identifiers could not be generated.');
+        }
+    }
+
+    /**
+     * An external service could not be reached for the row on the given line.
+     * The rows before it are imported, so a retry starts at it; the structures
+     * they created get their internal identifiers now, since the retry only
+     * knows the structures it creates itself. A failure of that step is left
+     * to the daily check, so the outage is what the job reacts to.
+     *
+     * @param  array<string, mixed>  $summary
+     * @param  array<int, int>  $importedStructureIds
+     */
+    private function interruptImport(UploadQueue $record, array &$summary, int $lineNumber, array $importedStructureIds): void
+    {
+        $this->saveImportProgress($record, $summary, $lineNumber);
+
+        try {
+            $this->checkInternalIdentifiers($importedStructureIds, $summary);
+        } catch (Throwable $throwable) {
+            report($throwable);
         }
     }
 

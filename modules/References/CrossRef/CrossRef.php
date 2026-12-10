@@ -2,7 +2,9 @@
 
 namespace Modules\References\CrossRef;
 
+use App\Services\External\ExternalServiceUnavailableException;
 use Exception;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -10,6 +12,8 @@ use Modules\References\Models\Record;
 
 class CrossRef
 {
+    private const SERVICE = 'CrossRef';
+
     protected string $baseUrl = '';
 
     public function __construct()
@@ -34,37 +38,64 @@ class CrossRef
     }
 
     /**
-     * Returns record by doi
+     * Returns record by doi, or null when CrossRef answers with an error or
+     * not at all.
      */
     public function work(
         string $doi,
     ): ?Record {
         try {
-            $response = Http::timeout(10)
-                ->acceptJson()
-                ->get("{$this->baseUrl}/works/$doi");
-
-            $response = $this->processResponse($response);
-
-            if (! $response) {
-                return null;
-            }
-
-            $validator = Validator::make($response, [
-                'status' => 'required|string',
-                'message.DOI' => 'required|string',
-            ]);
-
-            if ($validator->fails() || $response['status'] != 'ok') {
-                return null;
-            }
-
-            return Record::fromCrossRefResponse($response['message']);
+            return $this->workOrThrow($doi);
         } catch (\Exception $e) {
             Log::error($e->getMessage(), ['DOI' => $doi]);
 
             return null;
         }
+    }
+
+    /**
+     * Like work(), but an outage of CrossRef is thrown instead of being
+     * answered like an unknown DOI.
+     *
+     * @throws ExternalServiceUnavailableException when CrossRef gives no usable answer
+     */
+    public function workOrThrow(string $doi): ?Record
+    {
+        try {
+            $response = Http::timeout(10)
+                ->acceptJson()
+                ->get("{$this->baseUrl}/works/$doi");
+        } catch (ConnectionException $exception) {
+            throw ExternalServiceUnavailableException::connectionFailed(self::SERVICE, $exception);
+        }
+
+        if (ExternalServiceUnavailableException::isOutage($response)) {
+            throw ExternalServiceUnavailableException::fromResponse(self::SERVICE, $response);
+        }
+
+        if (! $response->successful()) {
+            // CrossRef answers an unknown DOI with 404 ("Resource not found.").
+            $this->processResponse($response);
+
+            return null;
+        }
+
+        // A 200 page that is no JSON (a proxy or maintenance page) is no answer.
+        $response = $response->json();
+        if (! is_array($response)) {
+            throw new ExternalServiceUnavailableException(self::SERVICE, 'CrossRef answered with a body that is not JSON.');
+        }
+
+        $validator = Validator::make($response, [
+            'status' => 'required|string',
+            'message.DOI' => 'required|string',
+        ]);
+
+        if ($validator->fails() || $response['status'] != 'ok') {
+            return null;
+        }
+
+        return Record::fromCrossRefResponse($response['message']);
     }
 
     public function processResponse(\Illuminate\Http\Client\Response $response)

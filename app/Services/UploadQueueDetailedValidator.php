@@ -14,6 +14,7 @@ use App\Rules\UploadFile\PassiveInteractions\ColumnGwat;
 use App\Rules\UploadFile\PassiveInteractions\ColumnLogK;
 use App\Rules\UploadFile\PassiveInteractions\ColumnLogPerm;
 use App\Rules\UploadFile\PassiveInteractions\ColumnXmin;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\ValueObjects\UploadQueueConfig;
 use DateTimeInterface;
 use Illuminate\Support\Facades\Log;
@@ -32,6 +33,9 @@ class UploadQueueDetailedValidator
         private readonly UploadQueueCsvParser $csvParser,
     ) {}
 
+    /**
+     * @throws ExternalServiceUnavailableException when a service a row is checked against gave no answer; the rows before it are saved as a checkpoint
+     */
     public function validate(UploadQueue $record, ?DateTimeInterface $deadline = null): array
     {
         $disk = $record->file?->storage;
@@ -199,7 +203,20 @@ class UploadQueueDetailedValidator
             }
 
             $validator = Validator::make($row, $rules);
-            if ($validator->fails()) {
+
+            // The rules and the duplicate check both ask external services.
+            try {
+                $failed = $validator->fails();
+                $duplicate = $failed ? null : $this->duplicateForRow($record, $row);
+            } catch (ExternalServiceUnavailableException $exception) {
+                // The rows before this one are checked, so a retry starts here.
+                $this->saveProgress($record, $separator, $columnKeys, $firstDataLine, $currentLineNumber, $validatedRows, $processedRows, $skippedDuplicateRows, $errors, $rowErrors, $warnings);
+                fclose($stream);
+
+                throw $exception->prefixed("Line {$currentLineNumber}: ");
+            }
+
+            if ($failed) {
                 foreach ($validator->errors()->all() as $message) {
                     $errors[] = "Line {$currentLineNumber}: {$message}";
                     if (count($errors) >= $maxErrors) {
@@ -213,7 +230,6 @@ class UploadQueueDetailedValidator
             $validatedRows++;
             $processedRows++;
             $rowsSinceProgressSave++;
-            $duplicate = $this->duplicateForRow($record, $row);
             if ($duplicate === null) {
                 if ($this->shouldSaveProgress($rowsSinceProgressSave, $deadline)) {
                     $this->saveProgress($record, $separator, $columnKeys, $firstDataLine, $currentLineNumber + 1, $validatedRows, $processedRows, $skippedDuplicateRows, $errors, $rowErrors, $warnings);

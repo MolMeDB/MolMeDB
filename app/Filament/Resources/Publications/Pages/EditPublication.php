@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Publications\Pages;
 
 use App\Enums\IconEnums;
+use App\Filament\Resources\Publications\Pages\Concerns\LooksUpPublicationRecord;
 use App\Filament\Resources\Publications\PublicationResource;
 use App\Models\Author;
 use Filament\Actions\DeleteAction;
@@ -10,12 +11,11 @@ use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\RestoreAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
-use Modules\References\CrossRef\CrossRef;
-use Modules\References\EuropePMC\Enums\Sources;
-use Modules\References\EuropePMC\EuropePMC;
 
 class EditPublication extends EditRecord
 {
+    use LooksUpPublicationRecord;
+
     protected static string $resource = PublicationResource::class;
 
     protected function getHeaderActions(): array
@@ -48,6 +48,9 @@ class EditPublication extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        // Asked first: an outage stops the save before anything is cleared.
+        $remoteRecord = $this->lookUpPublicationRecord($data);
+
         $data['title'] = null;
         $data['journal'] = null;
         $data['volume'] = null;
@@ -60,9 +63,7 @@ class EditPublication extends EditRecord
         $this->record->authors()->detach();
 
         if (isset($data['identifier']) && isset($data['identifier_source'])) {
-            $service = new EuropePMC;
-            // Find data on remote server and save all details
-            $record = $service->detail($data['identifier'], Sources::tryFrom($data['identifier_source']));
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;
@@ -96,8 +97,7 @@ class EditPublication extends EditRecord
                     ->send();
             }
         } elseif (isset($data['doi'])) {
-            $service = new CrossRef;
-            $record = $service->work($data['doi']);
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;

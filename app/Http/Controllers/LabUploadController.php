@@ -25,6 +25,7 @@ use App\Models\NotificationTemplate;
 use App\Models\Publication;
 use App\Models\UploadQueue;
 use App\Services\EmailLoginService;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\LabUploadAdminDigestQueue;
 use App\Services\NotificationService;
 use App\Services\UploadQueueFrontendConfigurator;
@@ -734,7 +735,11 @@ class LabUploadController extends Controller
         $record = null;
 
         try {
-            $record = (new EuropePMC)->detail($pmid, Sources::MED);
+            $record = (new EuropePMC)->detailOrThrow($pmid, Sources::MED);
+        } catch (ExternalServiceUnavailableException) {
+            throw ValidationException::withMessages([
+                'publication_pmid' => 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.',
+            ]);
         } catch (Throwable) {
             $record = null;
         }

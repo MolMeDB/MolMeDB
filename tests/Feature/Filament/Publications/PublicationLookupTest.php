@@ -9,6 +9,7 @@ use App\Filament\Resources\Publications\Pages\ListPublications;
 use App\Models\Author;
 use App\Models\Publication;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -135,6 +136,35 @@ test('a publication created with a PubMed ID is filled from EuropePMC with its a
         ->and((string) $publication->published_at)->toStartWith('2020-02-25')
         ->and($publication->authors->sortBy('last_name')->pluck('full_name')->all())->toBe(['Poe P', 'Roe R'])
         ->and($publication->authors->firstWhere('last_name', 'Roe')->affiliation)->toBe('Palacky University');
+});
+
+test('a publication created with a PubMed ID gets its authors from the one EuropePMC lookup, even if EuropePMC goes down after it', function () {
+    $answered = false;
+    Http::fake(['https://europepmc.test/article/MED/31000011*' => function () use (&$answered) {
+        if ($answered) {
+            return Http::response('Service unavailable', 503);
+        }
+        $answered = true;
+
+        return Http::response(['result' => publicationLookupEuropePmcRecord('31000011')]);
+    }]);
+    $this->actingAs(publicationLookupEditor());
+
+    Livewire::test(CreatePublication::class)
+        ->fillForm([
+            'citation' => 'Roe R: Passive transport again',
+            'identifier' => '31000011',
+            'identifier_source' => Sources::MED->value,
+            'doi' => '10.1000/epmc.31000011',
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $publication = Publication::query()->where('identifier', '31000011')->firstOrFail();
+
+    expect($publication->validated_at)->not->toBeNull()
+        ->and($publication->authors->sortBy('last_name')->pluck('full_name')->all())->toBe(['Poe P', 'Roe R'])
+        ->and(Http::recorded(fn ($request): bool => str_contains($request->url(), '/article/MED/31000011')))->toHaveCount(1);
 });
 
 test('a publication whose PubMed ID EuropePMC does not know is stored unvalidated with a warning', function () {
@@ -285,6 +315,46 @@ test('saving a publication with a DOI CrossRef does not know warns and keeps no 
     expect($publication->refresh()->title)->toBeNull();
 });
 
+test('saving a publication while EuropePMC cannot be reached changes nothing', function (Closure $response) {
+    Http::fake(['https://europepmc.test/*' => $response()]);
+    $publication = publicationLookupPublication([
+        'identifier' => '31000005',
+        'identifier_source' => Sources::MED->value,
+        'doi' => '10.1000/epmc.31000005',
+        'title' => 'Kept title',
+        'validated_at' => now(),
+    ]);
+    $author = Author::query()->create(['first_name' => 'Kept', 'last_name' => 'Author', 'full_name' => 'Kept Author']);
+    $publication->authors()->attach($author);
+    $this->actingAs(publicationLookupEditor());
+
+    Livewire::test(EditPublication::class, ['record' => $publication->getKey()])
+        ->fillForm(['identifier' => '31000005', 'identifier_source' => Sources::MED->value, 'doi' => '10.1000/epmc.31000005'])
+        ->call('save')
+        ->assertNotified('EuropePMC could not be reached.');
+
+    expect($publication->refresh())
+        ->identifier->toBe('31000005')
+        ->identifier_source->toBe(Sources::MED->value)
+        ->title->toBe('Kept title')
+        ->and($publication->authors->pluck('full_name')->all())->toBe(['Kept Author']);
+})->with([
+    'timeout' => [fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out')],
+    'server error (503)' => [fn () => Http::response('Service unavailable', 503)],
+]);
+
+test('creating a publication while CrossRef cannot be reached stores nothing', function () {
+    Http::fake(['https://crossref.test/*' => Http::response('Service unavailable', 503)]);
+    $this->actingAs(publicationLookupEditor());
+
+    Livewire::test(CreatePublication::class)
+        ->fillForm(['citation' => 'Citation during an outage', 'doi' => '10.5555/outage'])
+        ->call('create')
+        ->assertNotified('CrossRef could not be reached.');
+
+    expect(Publication::query()->where('citation', 'Citation during an outage')->exists())->toBeFalse();
+});
+
 test('searching a citation offers it unlinked and the matching EuropePMC records', function () {
     Http::fake(['https://europepmc.test/search*' => Http::response([
         'hitCount' => 1,
@@ -333,10 +403,24 @@ test('the identifier lookup fills the form from EuropePMC or warns when nothing 
             'year' => 2020,
         ]);
 
+    // EuropePMC answers an identifier it does not know with 404.
+    Http::fake(['https://europepmc.test/article/MED/31000008*' => Http::response(['errMsg' => 'not found'], 404)]);
+
     Livewire::test(CreatePublication::class)
         ->fillForm(['identifier' => '31000008', 'identifier_source' => Sources::MED->value])
         ->callAction(TestAction::make('validatePublicationRecord')->schemaComponent('identifier'))
         ->assertNotified('Record not found')
+        ->assertSchemaStateSet(['title' => null]);
+});
+
+test('the identifier lookup button says EuropePMC could not be reached instead of that the record was not found', function () {
+    Http::fake(['https://europepmc.test/*' => Http::response('Service unavailable', 503)]);
+    $this->actingAs(publicationLookupEditor());
+
+    Livewire::test(CreatePublication::class)
+        ->fillForm(['identifier' => '31000010', 'identifier_source' => Sources::MED->value])
+        ->callAction(TestAction::make('validatePublicationRecord')->schemaComponent('identifier'))
+        ->assertNotified('Europe PMC could not be reached')
         ->assertSchemaStateSet(['title' => null]);
 });
 

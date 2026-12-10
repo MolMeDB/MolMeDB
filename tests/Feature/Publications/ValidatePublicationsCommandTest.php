@@ -147,3 +147,32 @@ test('validation stops when EuropePMC is not reachable', function () {
     expect($publication->refresh()->validated_at)->toBeNull();
     Http::assertSentCount(1);
 });
+
+test('validation stops at the first publication EuropePMC fails to answer for, leaving it and the rest unvalidated', function (int $status) {
+    $first = unvalidatedPublication(['identifier' => (string) random_int(10_000_000, 99_999_999), 'title' => 'First']);
+    $second = unvalidatedPublication(['identifier' => (string) random_int(10_000_000, 99_999_999), 'title' => 'Second']);
+    Http::fake(function (Request $request) use ($status) {
+        if (str_starts_with($request->url(), 'https://europepmc.test/search')) {
+            return Http::response(['hitCount' => 1, 'resultList' => ['result' => [['id' => '1', 'source' => 'MED']]]]);
+        }
+
+        return Http::response('Service unavailable', $status);
+    });
+
+    $this->artisan('europepmc:validate')
+        ->expectsOutputToContain("Validating publication {$first->id}")
+        ->expectsOutputToContain("## EuropePMC could not be reached (EuropePMC answered with HTTP {$status}). Stopping; the next run continues.")
+        ->doesntExpectOutputToContain("Validating publication {$second->id}")
+        ->doesntExpectOutputToContain('## Publication not found on remote server.')
+        ->assertSuccessful();
+
+    expect($first->refresh()->title)->toBe('First')
+        ->and($first->validated_at)->toBeNull()
+        ->and($second->refresh()->validated_at)->toBeNull();
+
+    // The connection check and one article request.
+    Http::assertSentCount(2);
+})->with([
+    'server error (503)' => 503,
+    'rate limit (429)' => 429,
+]);

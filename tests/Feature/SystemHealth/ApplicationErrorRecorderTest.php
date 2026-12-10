@@ -86,6 +86,15 @@ test('a failed query is kept without its SQL and the values in it', function () 
         ->and(json_encode($error->getAttributes()))->not->toContain('SECRET-MOLFILE')->not->toContain('molfile_3d');
 });
 
+test('credentials, secret parameters and bearer tokens are masked in the summary', function (string $message, string $summary) {
+    expect(ApplicationErrorRecorder::summarize(new RuntimeException($message)))->toBe($summary);
+})->with([
+    'address with a user and password' => ['GET https://molmedb:s3cret@api.example.org/v1 failed', 'GET https://[credentials]@api.example.org/v1 failed'],
+    'secret query parameters' => ['GET https://api.example.org/v1?id=4&api_key=k3y&access_token=t0k failed', 'GET https://api.example.org/v1?id=4&api_key=[hidden]&access_token=[hidden] failed'],
+    'bearer token' => ['401 for Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', '401 for Authorization: Bearer [hidden]'],
+    'an ordinary message' => ['Detailed validation failed: row 2 has no membrane.', 'Detailed validation failed: row 2 has no membrane.'],
+]);
+
 test('errors are counted for each day apart', function () {
     $recorder = app(ApplicationErrorRecorder::class);
 

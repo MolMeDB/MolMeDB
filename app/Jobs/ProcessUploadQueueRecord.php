@@ -9,6 +9,7 @@ use App\Rules\UploadFile\Identifiers\ColumnChebi;
 use App\Rules\UploadFile\Identifiers\ColumnChembl;
 use App\Rules\UploadFile\Identifiers\ColumnPdb;
 use App\Rules\UploadFile\Identifiers\ColumnPubchem;
+use App\Services\AdminUrlGenerator;
 use App\Services\External\Chemical\Unichem\Unichem;
 use App\Services\LabUploadAdminDigestQueue;
 use App\Services\SystemActivityLogger;
@@ -26,7 +27,7 @@ use PDOException;
 use RuntimeException;
 use Throwable;
 
-class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
+class ProcessUploadQueueRecord implements DescribesFailure, ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
@@ -265,6 +266,43 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
                 $throwable?->getMessage() ?? 'Upload processing failed.',
             );
         }
+    }
+
+    /**
+     * The upload this job worked on, for the job-failure notification: its
+     * number, file, dataset and state, and its page in the administration.
+     *
+     * @return array{subject: string, details: array<string, string>, admin_url?: string}
+     */
+    public function failureContext(): array
+    {
+        $record = UploadQueue::query()->with(['file', 'dataset'])->find($this->recordId);
+        $subject = 'upload #'.$this->recordId;
+
+        if (! $record) {
+            return [
+                'subject' => $subject,
+                'details' => ['Upload' => '#'.$this->recordId.' (the record no longer exists)'],
+            ];
+        }
+
+        $details = ['Upload' => '#'.$record->getKey()];
+
+        if (filled($record->file?->name)) {
+            $details['File'] = (string) $record->file->name;
+        }
+
+        if ($record->dataset) {
+            $details['Dataset'] = trim($record->dataset->name.' (#'.$record->dataset->getKey().')');
+        }
+
+        $details['Upload state'] = (string) (UploadQueue::enumState((int) $record->state) ?? $record->state);
+
+        return [
+            'subject' => $subject,
+            'details' => $details,
+            'admin_url' => app(AdminUrlGenerator::class)->uploadQueueEditUrl($record),
+        ];
     }
 
     /**

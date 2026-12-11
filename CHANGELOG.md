@@ -7,6 +7,63 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] - 2026-12-10
+
+### Changed
+
+- The notification about a failed background job or scheduled task says
+  what failed: the error with a shortened message, when it failed, the
+  queue, the attempts, the place in the code and the job UUID for
+  `queue:retry`; a scheduled task gives its exit code. A failed upload
+  job names the upload, its file, dataset and state, and links it in the
+  administration. The stack trace is never sent, and passwords, tokens and
+  e-mail addresses in the message are masked (#82).
+- When EuropePMC, CrossRef, ChEBI, UniChem, UniProt or RDKit cannot be
+  reached, an upload no longer fails with "unknown publication reference"
+  or a similar error for data that are valid. It waits and tries again
+  every 10 minutes from the row it could not check, at most 12 times at
+  the same row, and then stops with a message naming the service that was
+  down. A failed lookup is no longer remembered as "not found", and
+  structures an interrupted import already stored keep their internal
+  identifiers (#84).
+- When EuropePMC or CrossRef is down, the publication pages in the
+  administration and the lab upload API ask to try again later instead of
+  reporting the publication as not found; editing a publication no longer
+  clears its identifier and authors. The SMILES check on the predictions
+  page and the Turnstile check (registration, password reset, feedback,
+  lab upload, predictions) ask to try again later instead of answering
+  with a server error. `europepmc:validate` and the import of finished
+  predictions stop at the first outage and leave the rest for their next
+  run (#84).
+
+### Fixed
+
+- Downloading an export of a publication's interactions no longer fails
+  with a server error: its file name starts with the publication's DOI,
+  and the slash in it is now replaced by an underscore. The same applies
+  to names of other export and prediction files that hold a slash or a
+  backslash (#79).
+
+### Security
+
+- spomky-labs/pki-framework 1.6.4, which the web push VAPID signing also
+  uses, closes twelve advisories, among them unbounded work on crafted
+  certificates (#79).
+- web-auth/webauthn-lib 5.3.18 (GHSA-3m9m-888v-4275: x5c sent as a CBOR
+  map bypasses attestation chain validation) and spomky-labs/cbor-php
+  3.4.3 (GHSA-38w6-mw8w-m6fx: memory exhaustion through nested array
+  tags). They come with Fortify's passkey support, which MolMeDB does not
+  enable (#79).
+- predis/predis 3.7.1 (GHSA-v32q-pmmw-cf38, critical: Redis command
+  injection on cluster and replication connections; GHSA-8hxw-46gv-qcm9:
+  CPU exhaustion in MONITOR parsing), which MolMeDB uses for its Redis
+  caches (#83).
+- laravel/framework 13.46.0 (six advisories, among them an open redirect,
+  URL injection through X-Forwarded-Prefix and operator injection in the
+  short form of `whereRelation()`), nesbot/carbon 3.15.2 (quadratic time
+  in `isoFormat()` and `CarbonInterval::fromString()`) and
+  guzzlehttp/guzzle 7.17.5 (#83).
+
 ## [1.5.1] - 2026-12-06
 
 ### Changed
@@ -253,6 +310,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.5.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.3.0...v1.4.0

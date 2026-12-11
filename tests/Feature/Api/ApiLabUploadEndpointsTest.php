@@ -9,6 +9,7 @@ use App\Models\Permission;
 use App\Models\Publication;
 use App\Models\UploadQueue;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -141,6 +142,34 @@ test('lab upload endpoint stores dataset and upload queue and can create publica
         ->and(UploadQueue::query()->count())->toBe(1)
         ->and(Publication::query()->where('identifier', '4001')->where('identifier_source', 'MED')->exists())->toBeTrue();
 });
+
+test('lab upload says Europe PMC could not be reached instead of that the publication was not found', function (Closure $response, string $message) {
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
+    config()->set('services.turnstile.enabled', false);
+    Storage::fake('public');
+    Http::fake(['https://europepmc.test/article/MED/4001*' => $response()]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_pmid' => '4001',
+            'publication_lookup_provider' => 'europe_pmc',
+            'publication_lookup_source' => 'MED',
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.publication_pmid.0', $message);
+
+    expect(UploadQueue::query()->count())->toBe(0)
+        ->and(Publication::query()->where('identifier', '4001')->exists())->toBeFalse();
+})->with([
+    'timeout' => [fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out'), 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'server error (503)' => [fn () => Http::response('Service unavailable', 503), 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'not found (404)' => [fn () => Http::response(['errMsg' => 'not found'], 404), 'Publication was not found in Europe PMC.'],
+]);
 
 test('lab upload my-uploads endpoint returns only authenticated user records', function () {
     config()->set('services.turnstile.enabled', false);

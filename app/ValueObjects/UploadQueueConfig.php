@@ -49,6 +49,15 @@ class UploadQueueConfig implements Arrayable, ArrayAccess, Countable, IteratorAg
     public const PROCESSING_PROGRESS = 'processing_progress';
 
     /**
+     * How many times in a row the processing waited for an external service
+     * that could not be reached at the same row, and that row's position
+     * (ProcessUploadQueueRecord gives up after a limit).
+     */
+    public const EXTERNAL_SERVICE_RETRIES = 'external_service_retries';
+
+    public const EXTERNAL_SERVICE_RETRY_POSITION = 'external_service_retry_position';
+
+    /**
      * @param  array<string, mixed>  $values
      */
     public function __construct(private array $values = []) {}
@@ -94,6 +103,8 @@ class UploadQueueConfig implements Arrayable, ArrayAccess, Countable, IteratorAg
             self::SEPARATOR,
             self::SKIP_FIRST_ROW,
             self::PROCESSING_PROGRESS,
+            self::EXTERNAL_SERVICE_RETRIES,
+            self::EXTERNAL_SERVICE_RETRY_POSITION,
         );
     }
 
@@ -133,6 +144,8 @@ class UploadQueueConfig implements Arrayable, ArrayAccess, Countable, IteratorAg
             self::ADMIN_REVIEW_REJECTED_AT,
             self::ADMIN_REVIEW_REJECTED_REASON,
             self::PROCESSING_PROGRESS,
+            self::EXTERNAL_SERVICE_RETRIES,
+            self::EXTERNAL_SERVICE_RETRY_POSITION,
         )->merge([
             self::DETAILED_VALIDATION_OK => false,
             self::DETAILED_VALIDATION_AT => null,
@@ -247,6 +260,31 @@ class UploadQueueConfig implements Arrayable, ArrayAccess, Countable, IteratorAg
     public function withoutProcessingProgress(): self
     {
         return $this->without(self::PROCESSING_PROGRESS);
+    }
+
+    public function externalServiceRetries(): int
+    {
+        return max(0, (int) ($this->values[self::EXTERNAL_SERVICE_RETRIES] ?? 0));
+    }
+
+    public function externalServiceRetryPosition(): ?string
+    {
+        $position = $this->values[self::EXTERNAL_SERVICE_RETRY_POSITION] ?? null;
+
+        return is_string($position) ? $position : null;
+    }
+
+    public function withExternalServiceRetries(int $retries, ?string $position = null): self
+    {
+        return $this->merge([
+            self::EXTERNAL_SERVICE_RETRIES => $retries,
+            self::EXTERNAL_SERVICE_RETRY_POSITION => $position,
+        ]);
+    }
+
+    public function withoutExternalServiceRetries(): self
+    {
+        return $this->without(self::EXTERNAL_SERVICE_RETRIES, self::EXTERNAL_SERVICE_RETRY_POSITION);
     }
 
     public function markAdminReviewApproved(string $approvedAt): self

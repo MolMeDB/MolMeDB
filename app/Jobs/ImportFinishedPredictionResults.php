@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\PredictionResultImporter;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -101,6 +102,14 @@ class ImportFinishedPredictionResults implements ShouldBeUnique, ShouldQueue
                         'error',
                     ),
                 ])->save();
+
+                // The prediction stays at this step, so the next run imports
+                // it; the rest of the batch would only wait for the same
+                // unreachable service.
+                if ($e instanceof ExternalServiceUnavailableException) {
+                    $skipped = $predictions->count() - $imported - $duplicates - $errors;
+                    break;
+                }
             }
         }
 

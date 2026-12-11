@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Author;
 use App\Models\Publication;
+use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Support\Str;
 use Modules\References\CrossRef\CrossRef;
 use Modules\References\EuropePMC\Enums\Sources;
@@ -30,6 +31,9 @@ class PublicationReferenceResolver
         return trim($reference);
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when EuropePMC or CrossRef could not tell whether the reference exists
+     */
     public function referenceExists(string $reference): bool
     {
         $reference = $this->normalizeReference($reference);
@@ -46,14 +50,18 @@ class PublicationReferenceResolver
             return self::$existsCache[$cacheKey] = true;
         }
 
-        $exists = $this->externalLookupCache->publicationReferenceExists(
-            $reference,
-            fn (): bool => $this->fetchPublicationRecord($reference) instanceof Record,
-        );
+        try {
+            $exists = $this->externalLookupCache->publicationReferenceExists(
+                $reference,
+                fn (): bool => $this->fetchPublicationRecord($reference) instanceof Record,
+            );
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("Publication reference '{$reference}'");
+        }
 
-        // Only found references stay in this process-wide cache: a miss may be
-        // an outage of EuropePMC or CrossRef, and a queue worker keeps this
-        // class for its whole life, so a cached miss would last until restart.
+        // Only found references stay in this process-wide cache: a queue
+        // worker keeps this class for its whole life, so a cached miss would
+        // last until restart, even after the reference is published.
         if ($exists) {
             self::$existsCache[$cacheKey] = true;
         }
@@ -61,6 +69,9 @@ class PublicationReferenceResolver
         return $exists;
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when EuropePMC or CrossRef could not tell whether the reference exists
+     */
     public function resolveOrCreatePublication(string $reference): Publication
     {
         $reference = $this->normalizeReference($reference);
@@ -73,7 +84,12 @@ class PublicationReferenceResolver
             return $publication;
         }
 
-        $referenceRecord = $this->fetchPublicationRecord($reference);
+        try {
+            $referenceRecord = $this->fetchPublicationRecord($reference);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("Publication reference '{$reference}'");
+        }
+
         if (! $referenceRecord) {
             throw new RuntimeException("Unable to resolve publication reference '{$reference}'.");
         }
@@ -127,42 +143,89 @@ class PublicationReferenceResolver
         return null;
     }
 
+    /**
+     * The record EuropePMC (PubMed ID) or CrossRef and then EuropePMC (DOI)
+     * know for the reference, or null when they answer that there is none.
+     *
+     * @throws ExternalServiceUnavailableException when a service that could know the reference gave no answer
+     */
     private function fetchPublicationRecord(string $reference): ?Record
     {
         if (ctype_digit($reference)) {
             return $this->fetchEuropePmcRecord($reference, Sources::MED);
         }
 
-        $record = $this->fetchCrossRefRecord($reference);
-        if ($record) {
-            return $record;
+        $crossRefOutage = null;
+
+        try {
+            $record = $this->fetchCrossRefRecord($reference);
+            if ($record) {
+                return $record;
+            }
+        } catch (ExternalServiceUnavailableException $exception) {
+            $crossRefOutage = $exception;
         }
 
-        return $this->searchEuropePmcRecordByDoi($reference);
+        try {
+            $record = $this->searchEuropePmcRecordByDoi($reference);
+        } catch (ExternalServiceUnavailableException $exception) {
+            if ($crossRefOutage) {
+                throw new ExternalServiceUnavailableException(
+                    'CrossRef and EuropePMC',
+                    rtrim($crossRefOutage->getMessage(), '.').'; '.$exception->getMessage(),
+                    $exception,
+                );
+            }
+
+            throw $exception;
+        }
+
+        // Many DOIs are known to CrossRef only, so EuropePMC's "no such DOI"
+        // does not settle it while CrossRef could not be asked.
+        if (! $record && $crossRefOutage) {
+            throw $crossRefOutage;
+        }
+
+        return $record;
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException
+     */
     private function fetchEuropePmcRecord(string $identifier, Sources $source): ?Record
     {
         try {
-            return (new EuropePMC)->detail($identifier, $source);
+            return (new EuropePMC)->detailOrThrow($identifier, $source);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception;
         } catch (Throwable) {
             return null;
         }
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException
+     */
     private function fetchCrossRefRecord(string $doi): ?Record
     {
         try {
-            return (new CrossRef)->work($doi);
+            return (new CrossRef)->workOrThrow($doi);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception;
         } catch (Throwable) {
             return null;
         }
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException
+     */
     private function searchEuropePmcRecordByDoi(string $doi): ?Record
     {
         try {
-            $result = (new EuropePMC)->search('DOI:"'.$doi.'"', pageSize: 1);
+            $result = (new EuropePMC)->searchOrThrow('DOI:"'.$doi.'"', pageSize: 1);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception;
         } catch (Throwable) {
             return null;
         }

@@ -5,14 +5,17 @@ require_once __DIR__.'/upload_pipeline_helpers.php';
 use App\Jobs\ProcessUploadQueueRecord;
 use App\Models\InteractionActive;
 use App\Models\InteractionPassive;
+use App\Models\Publication;
 use App\Models\QueuedNotification;
 use App\Models\Structure;
 use App\Models\UploadQueue;
 use App\Models\User;
 use App\Services\LabUploadAdminDigestQueue;
+use App\Services\PublicationReferenceResolver;
 use App\Services\UploadQueueDetailedValidator;
 use App\Services\UploadQueueDuplicateInteractionChecker;
 use App\ValueObjects\UploadQueueConfig;
+use Modules\References\EuropePMC\Enums\Sources;
 
 /*
  * The upload worker end to end: detailed validation, the stop for the
@@ -293,4 +296,246 @@ test('a row whose publication is not in the database yet is never a duplicate', 
     ], ['gpen']);
 
     expect($duplicate)->toBeNull();
+});
+
+/**
+ * A passive upload naming a publication by PubMed ID in every row. The IDs
+ * are random: a PubMed ID found once stays known to the worker process (see
+ * PublicationReferenceResolver::referenceExists()).
+ *
+ * @return array{0: string, 1: array<int, string>, 2: array<int, string>}
+ */
+function referencedUploadCsv(int $rows = 2): array
+{
+    $pmids = array_map(fn (): string => (string) random_int(10_000_000, 99_999_999), range(1, $rows));
+    $smiles = ['CCO', 'c1ccccc1', 'CCN', 'CCC'];
+    $lines = array_map(fn (string $pmid, int $index): string => "{$smiles[$index]},-12.3,{$pmid}", $pmids, array_keys($pmids));
+
+    return ["SMILES,Gpen,Primary ref.\n".implode("\n", $lines)."\n", ['smiles', 'g_pen', 'primaryReference'], $pmids];
+}
+
+test('an upload waits for EuropePMC instead of calling its references unknown, and finishes once it answers', function (string $outage) {
+    fakeUploadChemistryServices(europePmc: $outage);
+    [$csv, $columns, $pmids] = referencedUploadCsv();
+    $record = createConfiguredUpload($csv, $columns);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and($record->config->detailedValidationPassed())->toBeFalse()
+        ->and($record->config->externalServiceRetries())->toBe(1)
+        ->and(uploadLogMessages($record))->toContain('EuropePMC could not be reached. Upload processing will be retried in 10 minutes.')
+        ->and(uploadLogMessages($record))->toContain("Line 2: Publication reference '{$pmids[0]}' could not be verified because EuropePMC could not be reached")
+        ->and(uploadLogMessages($record))->not->toContain('unknown publication reference');
+
+    fakeUploadChemistryServices(europePmc: 'up');
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_REVIEW_REQUIRED)
+        ->and($record->config->detailedValidationPassed())->toBeTrue()
+        ->and($record->config->externalServiceRetries())->toBe(0);
+})->with([
+    'server error (503)' => 'down',
+    'timeout' => 'timeout',
+]);
+
+test('a PubMed ID EuropePMC does not know still fails the upload as unknown', function () {
+    fakeUploadChemistryServices(europePmc: 'missing');
+    [$csv, $columns, $pmids] = referencedUploadCsv(1);
+    $record = createConfiguredUpload($csv, $columns);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_ERROR)
+        ->and($record->config->externalServiceRetries())->toBe(0)
+        ->and(uploadLogMessages($record))->toContain("Line 2: Column Primary ref. contains unknown publication reference '{$pmids[0]}'.")
+        ->and(uploadLogMessages($record))->not->toContain('could not be reached');
+});
+
+test('an upload fails naming the unreachable service once the retries are used up', function () {
+    fakeUploadChemistryServices(europePmc: 'down');
+    [$csv, $columns, $pmids] = referencedUploadCsv(1);
+    $record = createConfiguredUpload($csv, $columns, config: [
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRIES => 12,
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRY_POSITION => 'detailed_validation:2',
+    ]);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_ERROR)
+        ->and(uploadLogMessages($record))->toContain('Upload processing stopped because EuropePMC could not be reached, not even after 12 retries over 2 hours.')
+        ->and(uploadLogMessages($record))->toContain("Line 2: Publication reference '{$pmids[0]}' could not be verified because EuropePMC could not be reached (EuropePMC answered with HTTP 503).")
+        ->and(uploadLogMessages($record))->not->toContain('unknown publication reference')
+        ->and(QueuedNotification::query()
+            ->where('group_key', LabUploadAdminDigestQueue::GROUP)
+            ->where('event', LabUploadAdminDigestQueue::EVENT_PROCESSING_ERROR)
+            ->where('notifiable_id', $record->id)
+            ->exists())->toBeTrue();
+});
+
+test('retries count the outages at one row, so an outage at a later row starts again from one', function () {
+    [$csv, $columns, $pmids] = referencedUploadCsv();
+    expect(app(PublicationReferenceResolver::class)->referenceExists($pmids[0]))->toBeTrue();
+    fakeUploadChemistryServices(europePmc: 'down');
+    // Eleven retries were spent at line 2 earlier; line 2 has been checked since.
+    $record = createConfiguredUpload($csv, $columns, config: [
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRIES => 11,
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRY_POSITION => 'detailed_validation:2',
+    ]);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and($record->config->externalServiceRetries())->toBe(1)
+        ->and($record->config->externalServiceRetryPosition())->toBe('detailed_validation:3');
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    expect($record->refresh()->config->externalServiceRetries())->toBe(2)
+        ->and($record->config->externalServiceRetryPosition())->toBe('detailed_validation:3');
+});
+
+test('an import interrupted after some rows keeps them, gives their structures identifiers and imports the rest later', function () {
+    [$csv, $columns, $pmids] = referencedUploadCsv();
+    // The first row's publication is in the database, so only the second row asks EuropePMC.
+    Publication::factory()->create(['identifier' => $pmids[0], 'identifier_source' => Sources::MED->value, 'doi' => null]);
+    fakeUploadChemistryServices(europePmc: 'down');
+    $record = createConfiguredUpload($csv, $columns, config: approvedUploadConfig());
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+    $imported = InteractionPassive::query()->where('dataset_id', $record->dataset_id)->get();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and($record->config->processingProgress()['phase'])->toBe('import')
+        ->and($record->config->processingProgress()['next_line'])->toBe(3)
+        ->and($imported)->toHaveCount(1)
+        ->and(Structure::query()->find($imported->first()->structure_id)->identifier)->not->toBeNull()
+        ->and(uploadLogMessages($record))->toContain("Line 3: Publication reference '{$pmids[1]}' could not be verified");
+
+    fakeUploadChemistryServices(europePmc: 'up');
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    expect($record->refresh()->state)->toBe(UploadQueue::STATE_DONE)
+        ->and(InteractionPassive::query()->where('dataset_id', $record->dataset_id)->count())->toBe(2);
+});
+
+test('an import that runs out of retries says which rows were imported', function () {
+    [$csv, $columns, $pmids] = referencedUploadCsv();
+    Publication::factory()->create(['identifier' => $pmids[0], 'identifier_source' => Sources::MED->value, 'doi' => null]);
+    fakeUploadChemistryServices(europePmc: 'down');
+    $record = createConfiguredUpload($csv, $columns, config: [
+        ...approvedUploadConfig(),
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRIES => 12,
+        UploadQueueConfig::EXTERNAL_SERVICE_RETRY_POSITION => 'import:3',
+    ]);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_ERROR)
+        ->and(uploadLogMessages($record))->toContain('The rows before line 3 were imported, the others were not.')
+        ->and(InteractionPassive::query()->where('dataset_id', $record->dataset_id)->count())->toBe(1);
+});
+
+test('an upload that runs out of job attempts during an outage says which service it waited for', function () {
+    fakeUploadChemistryServices(europePmc: 'down');
+    [$csv, $columns, $pmids] = referencedUploadCsv(1);
+    $record = createConfiguredUpload($csv, $columns);
+    $job = new ProcessUploadQueueRecord($record->id);
+    // This run is the job's last attempt.
+    $job->tries = 1;
+
+    dispatch_sync($job);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_ERROR)
+        ->and(uploadLogMessages($record))->toContain('Upload processing stopped because EuropePMC could not be reached and the upload has used all 1 attempts of its processing.')
+        ->and(uploadLogMessages($record))->toContain("Line 2: Publication reference '{$pmids[0]}' could not be verified")
+        ->and(uploadLogMessages($record))->not->toContain('attempted too many times');
+});
+
+test('a validation interrupted by an outage resumes at the row it could not check', function () {
+    [$csv, $columns, $pmids] = referencedUploadCsv();
+    // The first reference was found before EuropePMC went down.
+    expect(app(PublicationReferenceResolver::class)->referenceExists($pmids[0]))->toBeTrue();
+    fakeUploadChemistryServices(europePmc: 'down');
+    $record = createConfiguredUpload($csv, $columns);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $progress = $record->refresh()->config->processingProgress();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and($progress['phase'])->toBe('detailed_validation')
+        ->and($progress['next_line'])->toBe(3)
+        ->and($progress['validated_rows'])->toBe(1)
+        ->and(uploadLogMessages($record))->toContain("Line 3: Publication reference '{$pmids[1]}' could not be verified");
+});
+
+test('an approved upload waits for EuropePMC during the import and imports every row once it answers', function () {
+    fakeUploadChemistryServices(europePmc: 'down');
+    [$csv, $columns] = referencedUploadCsv();
+    $record = createConfiguredUpload($csv, $columns, config: approvedUploadConfig());
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and($record->config->processingProgress()['phase'])->toBe('import')
+        ->and($record->config->processingProgress()['next_line'])->toBe(2)
+        ->and(InteractionPassive::query()->where('dataset_id', $record->dataset_id)->count())->toBe(0)
+        ->and(uploadLogMessages($record))->toContain('EuropePMC could not be reached. Upload processing will be retried in 10 minutes.');
+
+    fakeUploadChemistryServices(europePmc: 'up');
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    expect($record->refresh()->state)->toBe(UploadQueue::STATE_DONE)
+        ->and(InteractionPassive::query()->where('dataset_id', $record->dataset_id)->count())->toBe(2);
+});
+
+test('an upload waits for ChEBI instead of calling its identifiers unknown', function () {
+    fakeUploadChemistryServices(chebi: 'down');
+    $chebiId = 'CHEBI:'.random_int(100_000, 999_999);
+    $record = createConfiguredUpload("SMILES,ChEBI,Gpen\nCCO,{$chebiId},-12.3\n", ['smiles', 'chebi', 'g_pen']);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and(uploadLogMessages($record))->toContain("Line 2: ChEBI ID '{$chebiId}' could not be verified because ChEBI could not be reached (ChEBI answered with HTTP 503).")
+        ->and(uploadLogMessages($record))->not->toContain('unknown ID');
+
+    fakeUploadChemistryServices(chebi: 'up');
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    expect($record->refresh()->state)->toBe(UploadQueue::STATE_REVIEW_REQUIRED);
+});
+
+test('an upload waits for RDKit instead of calling its SMILES invalid', function () {
+    fakeUploadChemistryServices(rdkit: 'down');
+    $record = createConfiguredUpload(PASSIVE_UPLOAD_CSV, PASSIVE_UPLOAD_COLUMNS);
+
+    ProcessUploadQueueRecord::dispatchSync($record->id);
+
+    $record->refresh();
+
+    expect($record->state)->toBe(UploadQueue::STATE_RUNNING)
+        ->and(uploadLogMessages($record))->toContain("Line 2: SMILES 'CCO' could not be verified because RDKit could not be reached (RDKit answered with HTTP 503).")
+        ->and(uploadLogMessages($record))->not->toContain('invalid SMILES');
 });

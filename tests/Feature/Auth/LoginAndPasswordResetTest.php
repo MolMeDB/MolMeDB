@@ -3,6 +3,7 @@
 use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -117,4 +118,33 @@ test('a failing mailer answers with an error instead of claiming the link was se
     $this->postJson('/forgot-password', ['email' => $user->email, 'turnstile_token' => 'token'])
         ->assertStatus(500)
         ->assertJsonPath('message', 'Password reset email could not be sent. Please try again later.');
+});
+
+test('Turnstile that cannot be reached refuses and says so instead of failing the request', function (Closure $response) {
+    Notification::fake();
+    config()->set('services.turnstile.enabled', true);
+    config()->set('services.turnstile.secret_key', 'turnstile-secret');
+    config()->set('services.turnstile.verify_url', 'https://turnstile.test/siteverify');
+    Http::fake(['https://turnstile.test/*' => $response()]);
+
+    $this->postJson('/forgot-password', ['email' => 'someone@example.org', 'turnstile_token' => 'token'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.turnstile_token.0', 'Captcha verification is not available right now. Please try again in a few minutes.');
+
+    Notification::assertNothingSent();
+})->with([
+    'timeout' => [fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out')],
+    'server error (503)' => [fn () => Http::response('Service unavailable', 503)],
+    'rate limited (429)' => [fn () => Http::response('', 429)],
+]);
+
+test('a Turnstile token Cloudflare rejects still fails the verification', function () {
+    config()->set('services.turnstile.enabled', true);
+    config()->set('services.turnstile.secret_key', 'turnstile-secret');
+    config()->set('services.turnstile.verify_url', 'https://turnstile.test/siteverify');
+    Http::fake(['https://turnstile.test/*' => Http::response(['success' => false, 'error-codes' => ['invalid-input-response']], 200)]);
+
+    $this->postJson('/forgot-password', ['email' => 'someone@example.org', 'turnstile_token' => 'token'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.turnstile_token.0', 'Captcha verification failed. Please try again.');
 });

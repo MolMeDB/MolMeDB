@@ -3,7 +3,9 @@
 require_once __DIR__.'/../Api/api_test_helpers.php';
 
 use App\Models\Publication;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\PublicationReferenceResolver;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -131,7 +133,7 @@ test('a reference that no service knows does not exist and cannot be created', f
         ->and(fn () => $resolver->resolveOrCreatePublication($doi))->toThrow(RuntimeException::class, "Unable to resolve publication reference '{$doi}'.");
 });
 
-test('a reference missed during an outage is found once the services answer again', function () {
+test('a reference that could not be checked during an outage is found once the services answer again', function () {
     $doi = uniqueDoi();
     $servicesUp = false;
     Http::fake(function (Request $request) use (&$servicesUp, $doi) {
@@ -144,13 +146,74 @@ test('a reference missed during an outage is found once the services answer agai
             : Http::response(['hitCount' => 0, 'resultList' => ['result' => []]]);
     });
 
-    expect(app(PublicationReferenceResolver::class)->referenceExists($doi))->toBeFalse();
+    expect(fn () => app(PublicationReferenceResolver::class)->referenceExists($doi))
+        ->toThrow(ExternalServiceUnavailableException::class, "Publication reference '{$doi}' could not be verified because CrossRef and EuropePMC could not be reached (CrossRef answered with HTTP 503; EuropePMC answered with HTTP 503).");
 
-    // A later queue job in the same worker process, after the short
-    // negative cache of the lookup has expired.
+    // Nothing was cached, so the next lookup asks again at once.
     $servicesUp = true;
-    $this->travel(11)->minutes();
-    app()->forgetScopedInstances();
+
+    expect(app(PublicationReferenceResolver::class)->referenceExists($doi))->toBeTrue();
+});
+
+test('a PubMed ID is not called unknown while EuropePMC cannot be reached', function (Closure $response, string $reason) {
+    $pmid = (string) random_int(10_000_000, 99_999_999);
+    Http::fake(["https://europepmc.test/article/MED/{$pmid}*" => $response()]);
+
+    $resolver = app(PublicationReferenceResolver::class);
+
+    expect(fn () => $resolver->referenceExists($pmid))
+        ->toThrow(ExternalServiceUnavailableException::class, "Publication reference '{$pmid}' could not be verified because EuropePMC could not be reached ({$reason}).")
+        ->and(fn () => $resolver->resolveOrCreatePublication($pmid))
+        ->toThrow(ExternalServiceUnavailableException::class, 'EuropePMC could not be reached')
+        ->and(Publication::query()->where('identifier', $pmid)->exists())->toBeFalse();
+})->with([
+    'timeout' => [fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out after 10002 milliseconds'), 'EuropePMC did not answer'],
+    'server error (503)' => [fn () => Http::response('Service unavailable', 503), 'EuropePMC answered with HTTP 503'],
+    'rate limited (429)' => [fn () => Http::response('', 429), 'EuropePMC answered with HTTP 429'],
+    'a maintenance page' => [fn () => Http::response('<html>Maintenance</html>', 200), 'EuropePMC answered with a body that is not JSON'],
+]);
+
+test('a PubMed ID EuropePMC does not know does not exist, and the answer is cached', function () {
+    $pmid = (string) random_int(10_000_000, 99_999_999);
+    Http::fake(["https://europepmc.test/article/MED/{$pmid}*" => Http::response(['errCode' => 404, 'errMsg' => 'not found'], 404)]);
+
+    expect(app(PublicationReferenceResolver::class)->referenceExists($pmid))->toBeFalse()
+        ->and(app(PublicationReferenceResolver::class)->referenceExists($pmid))->toBeFalse();
+
+    Http::assertSentCount(1);
+});
+
+test('a DOI is not called unknown while CrossRef cannot be reached, though EuropePMC does not know it', function () {
+    $doi = uniqueDoi();
+    Http::fake([
+        'https://crossref.test/*' => Http::response('Service unavailable', 503),
+        'https://europepmc.test/search*' => Http::response(['hitCount' => 0, 'resultList' => ['result' => []]]),
+    ]);
+
+    expect(fn () => app(PublicationReferenceResolver::class)->referenceExists($doi))
+        ->toThrow(ExternalServiceUnavailableException::class, "Publication reference '{$doi}' could not be verified because CrossRef could not be reached (CrossRef answered with HTTP 503).");
+});
+
+test('a DOI CrossRef does not know is not called unknown while EuropePMC cannot be reached', function () {
+    $doi = uniqueDoi();
+    Http::fake([
+        'https://crossref.test/*' => Http::response('Resource not found.', 404),
+        'https://europepmc.test/search*' => fn () => throw new ConnectionException('Connection timed out'),
+    ]);
+
+    expect(fn () => app(PublicationReferenceResolver::class)->referenceExists($doi))
+        ->toThrow(ExternalServiceUnavailableException::class, 'because EuropePMC could not be reached (EuropePMC did not answer).');
+});
+
+test('a DOI EuropePMC knows is found while CrossRef cannot be reached', function () {
+    $doi = uniqueDoi();
+    Http::fake([
+        'https://crossref.test/*' => fn () => throw new ConnectionException('Connection timed out'),
+        'https://europepmc.test/search*' => Http::response([
+            'hitCount' => 1,
+            'resultList' => ['result' => [['id' => '99887766', 'source' => 'MED', 'doi' => $doi, 'title' => 'Found in EuropePMC']]],
+        ]),
+    ]);
 
     expect(app(PublicationReferenceResolver::class)->referenceExists($doi))->toBeTrue();
 });

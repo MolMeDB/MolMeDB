@@ -255,7 +255,17 @@ class File extends Model
         return "$name.$extension";
     }
 
+    /**
+     * The file name offered to the browser. Publication identifiers are DOIs
+     * and abbreviations may hold slashes too, which a Content-Disposition
+     * file name cannot contain, so path separators become underscores.
+     */
     public function downloadName(): string
+    {
+        return str_replace(['/', '\\'], '_', $this->unsanitizedDownloadName());
+    }
+
+    private function unsanitizedDownloadName(): string
     {
         $membrane = $this->membranes()->first();
         if ($membrane && $membrane->abbreviation) {

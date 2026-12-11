@@ -64,9 +64,14 @@ class PredictionFile extends PredictionBaseModel
         return "$name.$extension";
     }
 
+    /**
+     * The file name offered to the browser. Names copied from admin-entered
+     * file names may hold slashes, which a Content-Disposition file name
+     * cannot contain, so path separators become underscores.
+     */
     public function downloadName(): string
     {
-        return $this->name();
+        return str_replace(['/', '\\'], '_', $this->name());
     }
 
     public function exists(): bool

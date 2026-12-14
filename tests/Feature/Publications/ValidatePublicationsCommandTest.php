@@ -82,6 +82,7 @@ test('unvalidated publications get the EuropePMC data and authors', function () 
         ['fullName' => 'Jane Doe', 'firstName' => 'Jane', 'lastName' => 'Doe', 'authorAffiliationDetailsList' => ['authorAffiliation' => [['affiliation' => 'Test Lab'], ['affiliation' => 'Second Lab']]]],
         ['fullName' => 'Richard Roe', 'firstName' => 'Richard', 'lastName' => 'Roe', 'authorAffiliationDetailsList' => ['authorAffiliation' => [['affiliation' => str_repeat('a', 600)]]]],
         ['fullName' => 'Consortium', 'firstName' => null, 'lastName' => 'Consortium'],
+        ['collectiveName' => 'Lipid Network'],
     ])]);
 
     $this->artisan('europepmc:validate')
@@ -92,7 +93,7 @@ test('unvalidated publications get the EuropePMC data and authors', function () 
         ->assertSuccessful();
 
     $publication->refresh();
-    $authors = $publication->authors()->orderBy('last_name')->get();
+    $authors = $publication->authors()->orderBy('full_name')->get();
 
     expect($publication->only(['title', 'journal', 'volume', 'issue', 'page']))->toBe([
         'title' => 'Permeation of drugs through lipid membranes',
@@ -103,12 +104,12 @@ test('unvalidated publications get the EuropePMC data and authors', function () 
     ])
         ->and((int) $publication->year)->toBe(2021)
         ->and($publication->validated_at)->not->toBeNull()
-        // An author with a single name (a consortium) is kept as well.
-        ->and($authors->pluck('full_name')->all())->toBe(['Consortium', 'Jane Doe', 'Richard Roe'])
+        // An author with a single name or a collective name (a consortium) is kept as well.
+        ->and($authors->pluck('full_name')->all())->toBe(['Consortium', 'Jane Doe', 'Lipid Network', 'Richard Roe'])
         ->and($authors[0]->first_name)->toBeNull()
         // An author with the same details is reused, the first affiliation is kept and limited to 500 characters.
         ->and($authors[1]->id)->toBe($existingAuthor->id)
-        ->and(Str::length($authors[2]->affiliation))->toBe(503)
+        ->and(Str::length($authors[3]->affiliation))->toBe(503)
         ->and(Author::query()->whereKey($staleAuthor->id)->exists())->toBeFalse();
 });
 

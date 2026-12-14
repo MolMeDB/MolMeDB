@@ -2,6 +2,7 @@
 
 require_once __DIR__.'/../Api/api_test_helpers.php';
 
+use App\Exceptions\PublicationReferenceNotFoundException;
 use App\Models\Publication;
 use App\Services\PublicationReferenceResolver;
 use Illuminate\Http\Client\Request;
@@ -109,7 +110,17 @@ test('authors with a single name or no name at all do not stop a publication fro
         ['first_name' => null, 'last_name' => null, 'full_name' => 'Membrane Permeability Consortium'],
         ['first_name' => 'Jane', 'last_name' => 'Doe', 'full_name' => 'Jane Doe'],
     ])
-        ->and(Str::length($authors[2]->affiliation))->toBe(503);
+        ->and(Str::length($authors[2]->affiliation))->toBe(503)
+        ->and($publication->citation)->toStartWith('Mehr-un-Nisa, Membrane Permeability Consortium, Doe J.: ');
+});
+
+test('a DOI is sent to CrossRef with its special characters encoded', function () {
+    $doi = '10.5555/abc#def?x';
+    Http::fake(['https://crossref.test/works/*' => Http::response(crossRefWork($doi))]);
+
+    app(PublicationReferenceResolver::class)->resolveOrCreatePublication($doi);
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://crossref.test/works/10.5555/abc%23def%3Fx');
 });
 
 test('a DOI unknown to CrossRef is searched for in EuropePMC', function () {
@@ -150,7 +161,7 @@ test('a reference that no service knows does not exist and cannot be created', f
     $resolver = app(PublicationReferenceResolver::class);
 
     expect($resolver->referenceExists($doi))->toBeFalse()
-        ->and(fn () => $resolver->resolveOrCreatePublication($doi))->toThrow(RuntimeException::class, "Unable to resolve publication reference '{$doi}'.");
+        ->and(fn () => $resolver->resolveOrCreatePublication($doi))->toThrow(PublicationReferenceNotFoundException::class, "Unable to resolve publication reference '{$doi}'.");
 });
 
 test('a reference missed during an outage is found once the services answer again', function () {

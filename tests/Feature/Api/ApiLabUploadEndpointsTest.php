@@ -182,6 +182,55 @@ test('lab upload publication lookup offers publications without PMID by their DO
         ]);
 });
 
+test('lab upload publication lookup lists a paper once and normalises stored DOIs', function () {
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
+
+    Http::fake([
+        'https://europepmc.test/search*' => Http::response([
+            'hitCount' => 1,
+            'resultList' => [
+                'result' => [['id' => '4003', 'source' => 'MED', 'doi' => '10.1000/SHARED', 'title' => 'Shared membrane paper']],
+            ],
+        ], 200),
+    ]);
+    createApiPublication(['title' => 'Shared membrane paper', 'doi' => 'https://doi.org/10.1000/shared']);
+    createApiPublication(['title' => 'Membrane paper without PMID or DOI']);
+
+    $response = $this->actingAs(User::factory()->create())
+        ->getJson(apiRoutePath('api/lab/upload/publications/lookup').'?query=membrane')
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+
+    expect($response->json('data.0'))->toMatchArray([
+        'reference' => '10.1000/shared',
+        'doi' => '10.1000/shared',
+        'is_local' => true,
+    ]);
+});
+
+test('lab upload endpoint does not report a failure to store the publication as not found', function () {
+    config()->set('services.turnstile.enabled', false);
+    config()->set('services.crossref.endpoint', 'https://crossref.test');
+    Storage::fake('public');
+    Http::fake(['https://crossref.test/works/*' => Http::response([
+        'status' => 'ok',
+        'message' => ['DOI' => '10.5555/new-preprint', 'title' => ['New preprint']],
+    ])]);
+    Publication::creating(fn () => throw new RuntimeException('Database unavailable.'));
+
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_reference' => '10.5555/new-preprint',
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json']))->toThrow(RuntimeException::class, 'Database unavailable.');
+});
+
 test('lab upload endpoint links a stored preprint picked by its DOI', function () {
     config()->set('services.turnstile.enabled', false);
     Storage::fake('public');

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PublicationReferenceNotFoundException;
 use App\Models\Author;
 use App\Models\Publication;
 use Illuminate\Support\Str;
@@ -9,7 +10,6 @@ use Modules\References\CrossRef\CrossRef;
 use Modules\References\EuropePMC\Enums\Sources;
 use Modules\References\EuropePMC\EuropePMC;
 use Modules\References\Models\Record;
-use RuntimeException;
 use Throwable;
 
 class PublicationReferenceResolver
@@ -65,7 +65,7 @@ class PublicationReferenceResolver
     {
         $reference = $this->normalizeReference($reference);
         if ($reference === '') {
-            throw new RuntimeException('Publication reference is empty.');
+            throw new PublicationReferenceNotFoundException('Publication reference is empty.');
         }
 
         $publication = $this->findPublicationByReference($reference);
@@ -75,7 +75,7 @@ class PublicationReferenceResolver
 
         $referenceRecord = $this->fetchPublicationRecord($reference);
         if (! $referenceRecord) {
-            throw new RuntimeException("Unable to resolve publication reference '{$reference}'.");
+            throw new PublicationReferenceNotFoundException("Unable to resolve publication reference '{$reference}'.");
         }
 
         $publication = $this->findPublicationByRecord($referenceRecord);
@@ -162,7 +162,7 @@ class PublicationReferenceResolver
     private function searchEuropePmcRecordByDoi(string $doi): ?Record
     {
         try {
-            $result = (new EuropePMC)->search('DOI:"'.$doi.'"', pageSize: 1);
+            $result = (new EuropePMC)->search('DOI:"'.str_replace('"', '', $doi).'"', pageSize: 1);
         } catch (Throwable) {
             return null;
         }

@@ -6,14 +6,19 @@ use App\Models\Dataset;
 use App\Rules\FileDatasetUniqueByHash;
 use App\Rules\TurnstileToken;
 use App\Services\PublicationReferenceResolver;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use Modules\References\EuropePMC\Enums\Sources;
 
 class StoreLabUploadRequest extends FormRequest
 {
     public const MAX_FILE_KILOBYTES = 20480;
+
+    /**
+     * A DOI: "10.", the registrant code, a slash and the suffix.
+     */
+    public const DOI_PATTERN = '/^10\.\d{4,9}\/\S+$/';
 
     /**
      * @var array<int, string>
@@ -37,9 +42,13 @@ class StoreLabUploadRequest extends FormRequest
             'method_id' => ['required_if:dataset_type,'.Dataset::TYPE_PASSIVE, 'nullable', 'integer', 'exists:methods,id'],
             'membrane_id' => ['required_if:dataset_type,'.Dataset::TYPE_PASSIVE, 'nullable', 'integer', 'exists:membranes,id'],
             // A PubMed ID, or a DOI for publications without one (preprints).
-            'publication_reference' => ['required', 'string', 'max:128', 'regex:/^(\d+|10\.\d{4,9}\/\S+)$/'],
+            'publication_reference' => ['required', 'string', 'max:128', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_string($value) || (! ctype_digit($value) && ! preg_match(self::DOI_PATTERN, $value))) {
+                    $fail('The publication must be given by its PubMed ID or DOI.');
+                }
+            }],
             'publication_lookup_provider' => ['nullable', 'string', Rule::in(['europe_pmc'])],
-            'publication_lookup_source' => ['nullable', 'string', Rule::enum(Sources::class)],
+            'publication_lookup_source' => ['nullable', 'string', 'max:20'],
             'turnstile_token' => ['required', 'string', new TurnstileToken($this->ip())],
             'file' => [
                 'required',

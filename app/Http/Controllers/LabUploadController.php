@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\UploadQueueLogContextEnums;
 use App\Enums\UploadQueueLogTypeEnums;
+use App\Exceptions\PublicationReferenceNotFoundException;
 use App\Http\Requests\Feedback\RequestFeedbackEmailVerificationRequest;
 use App\Http\Requests\Feedback\VerifyFeedbackEmailRequest;
 use App\Http\Requests\Lab\LookupPublicationRequest;
@@ -41,7 +42,6 @@ use Modules\References\EuropePMC\Enums\Query\SortOrder;
 use Modules\References\EuropePMC\Enums\Sources;
 use Modules\References\EuropePMC\EuropePMC;
 use Modules\References\Models\Record;
-use RuntimeException;
 use Throwable;
 
 class LabUploadController extends Controller
@@ -184,10 +184,15 @@ class LabUploadController extends Controller
     {
         $query = trim($request->string('query')->toString());
         $search = mb_strtolower($query);
-        $optionsByReference = [];
+        $options = [];
 
         $localRecords = Publication::query()
             ->select(['identifier', 'identifier_source', 'doi', 'citation', 'title', 'journal', 'year'])
+            ->where(function ($builder) {
+                return $builder
+                    ->whereNotNull('doi')
+                    ->orWhere('identifier_source', Sources::MED->value);
+            })
             ->where(function ($builder) use ($search) {
                 return $builder
                     ->whereRaw('LOWER(identifier) LIKE ?', ['%'.$search.'%'])
@@ -210,9 +215,7 @@ class LabUploadController extends Controller
                 'is_local' => true,
             ]);
 
-            if ($option) {
-                $optionsByReference[mb_strtolower($option['reference'])] ??= $option;
-            }
+            $this->addPublicationLookupOption($options, $option);
         }
 
         try {
@@ -222,16 +225,14 @@ class LabUploadController extends Controller
             foreach (($result['records'] ?? []) as $record) {
                 $option = $this->mapEuropePmcRecord($record);
 
-                if ($option) {
-                    $optionsByReference[mb_strtolower($option['reference'])] ??= $option;
-                }
+                $this->addPublicationLookupOption($options, $option);
             }
         } catch (Throwable) {
             // Best effort lookup only.
         }
 
         return response()->json([
-            'data' => array_values($optionsByReference),
+            'data' => $options,
         ]);
     }
 
@@ -241,9 +242,10 @@ class LabUploadController extends Controller
         $user = $request->user();
         abort_unless($user, 401);
 
-        $result = DB::transaction(function () use ($request, $validated, $user): array {
-            $publication = $this->resolvePublication($validated);
+        // Before the transaction: it may wait for Europe PMC and CrossRef.
+        $publication = $this->resolvePublication($validated);
 
+        $result = DB::transaction(function () use ($request, $validated, $user, $publication): array {
             $datasetName = isset($validated['dataset_name']) && trim($validated['dataset_name']) !== ''
                 ? trim($validated['dataset_name'])
                 : sprintf('User upload [%s] by %s', now()->format('Y-m-d H:i'), $user->name);
@@ -716,7 +718,7 @@ class LabUploadController extends Controller
     {
         try {
             return app(PublicationReferenceResolver::class)->resolveOrCreatePublication($validated['publication_reference']);
-        } catch (RuntimeException) {
+        } catch (PublicationReferenceNotFoundException) {
             throw ValidationException::withMessages([
                 'publication_reference' => 'Publication was not found in Europe PMC or CrossRef.',
             ]);
@@ -752,8 +754,8 @@ class LabUploadController extends Controller
     {
         $pmid = trim((string) $pmid);
         $pmid = ctype_digit($pmid) ? $pmid : null;
-        $doi = trim((string) $doi);
-        $doi = $doi !== '' ? $doi : null;
+        $doi = app(PublicationReferenceResolver::class)->normalizeReference((string) $doi);
+        $doi = preg_match(StoreLabUploadRequest::DOI_PATTERN, $doi) ? $doi : null;
         $reference = $pmid ?? $doi;
 
         if ($reference === null) {
@@ -767,5 +769,27 @@ class LabUploadController extends Controller
             'doi' => $doi,
             ...$details,
         ];
+    }
+
+    /**
+     * Adds the option unless one for the same paper, by PubMed ID or DOI, is listed already.
+     *
+     * @param  array<int, array<string, mixed>>  $options
+     * @param  array<string, mixed>|null  $option
+     */
+    private function addPublicationLookupOption(array &$options, ?array $option): void
+    {
+        if ($option === null) {
+            return;
+        }
+
+        foreach ($options as $listed) {
+            if (($option['pmid'] !== null && $option['pmid'] === $listed['pmid'])
+                || ($option['doi'] !== null && $listed['doi'] !== null && mb_strtolower($option['doi']) === mb_strtolower($listed['doi']))) {
+                return;
+            }
+        }
+
+        $options[] = $option;
     }
 }

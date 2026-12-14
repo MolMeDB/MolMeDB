@@ -7,6 +7,37 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-14
+
+### Added
+
+- The lab upload form finds publications without a PubMed ID, such as
+  ChemRxiv preprints, by their DOI. Its search lists publications already
+  in MolMeDB from every source, not only those with a PubMed ID, and then
+  Europe PMC results, matching PMID, DOI, title or citation, with each
+  paper listed once. A DOI that MolMeDB does not know yet is looked up in
+  CrossRef and Europe PMC, and the publication is stored on upload (#87).
+- The lab upload API takes the publication as `publication_reference` (a
+  PMID, a DOI or a DOI link); `publication_pmid` is still accepted. The
+  publication lookup returns `reference` and `doi` for each option, and
+  `pmid` is empty for publications without one. New uploads keep the
+  reference as `publication_reference` (#87).
+
+### Fixed
+
+- An upload, or creating or refreshing a publication in the
+  administration, no longer stops with a database error when the
+  publication has an author with a single name (such as "Mehr-un-Nisa")
+  or an organization or consortium as an author. Such authors are now
+  stored, also by `europepmc:validate`, which used to leave them out, and
+  citations name them by their full name (#87).
+- A DOI holding characters such as `#` or `?` is sent to CrossRef
+  encoded, so its publication can be found (#87).
+
+### Deployment
+
+- One migration runs at start: `authors.first_name` becomes nullable.
+
 ## [1.5.2] - 2026-12-10
 
 ### Changed
@@ -310,6 +341,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.4.0...v1.5.0

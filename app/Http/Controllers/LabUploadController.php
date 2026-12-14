@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\UploadQueueLogContextEnums;
 use App\Enums\UploadQueueLogTypeEnums;
+use App\Exceptions\PublicationReferenceNotFoundException;
 use App\Http\Requests\Feedback\RequestFeedbackEmailVerificationRequest;
 use App\Http\Requests\Feedback\VerifyFeedbackEmailRequest;
 use App\Http\Requests\Lab\LookupPublicationRequest;
@@ -14,7 +15,6 @@ use App\Http\Requests\Lab\ValidateLabUploadConfigRequest;
 use App\Http\Resources\UploadQueueResource;
 use App\Http\Resources\UserResource;
 use App\Mail\UploadEmailVerificationMail;
-use App\Models\Author;
 use App\Models\Dataset;
 use App\Models\FeedbackEmailVerification;
 use App\Models\File;
@@ -28,8 +28,8 @@ use App\Services\EmailLoginService;
 use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\LabUploadAdminDigestQueue;
 use App\Services\NotificationService;
+use App\Services\PublicationReferenceResolver;
 use App\Services\UploadQueueFrontendConfigurator;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -176,19 +176,28 @@ class LabUploadController extends Controller
         return response()->json(['data' => $records]);
     }
 
+    /**
+     * Publications the uploader can pick, named by PubMed ID or, when they have
+     * none (preprints such as ChemRxiv), by DOI: those stored in MolMeDB first,
+     * then Europe PMC hits.
+     */
     public function lookupPublications(LookupPublicationRequest $request): JsonResponse
     {
         $query = trim($request->string('query')->toString());
-        $recordsByPmid = [];
+        $search = mb_strtolower($query);
+        $options = [];
 
         $localRecords = Publication::query()
-            ->select(['identifier', 'identifier_source', 'citation', 'title', 'journal', 'year'])
-            ->where('identifier_source', Sources::MED->value)
-            ->where(function ($builder) use ($query) {
-                $search = mb_strtolower($query);
-
+            ->select(['identifier', 'identifier_source', 'doi', 'citation', 'title', 'journal', 'year'])
+            ->where(function ($builder) {
+                return $builder
+                    ->whereNotNull('doi')
+                    ->orWhere('identifier_source', Sources::MED->value);
+            })
+            ->where(function ($builder) use ($search) {
                 return $builder
                     ->whereRaw('LOWER(identifier) LIKE ?', ['%'.$search.'%'])
+                    ->orWhereRaw('LOWER(doi) LIKE ?', ['%'.$search.'%'])
                     ->orWhereRaw('LOWER(citation) LIKE ?', ['%'.$search.'%'])
                     ->orWhereRaw('LOWER(title) LIKE ?', ['%'.$search.'%']);
             })
@@ -197,25 +206,17 @@ class LabUploadController extends Controller
             ->get();
 
         foreach ($localRecords as $record) {
-            if (! is_string($record->identifier) || trim($record->identifier) === '') {
-                continue;
-            }
-
-            $pmid = trim($record->identifier);
-            if (! ctype_digit($pmid)) {
-                continue;
-            }
-
-            $recordsByPmid[$pmid] = [
-                'provider' => 'europe_pmc',
-                'pmid' => $pmid,
-                'identifier_source' => Sources::MED->value,
+            $pmid = $record->identifier_source === Sources::MED->value ? $record->identifier : null;
+            $option = $this->publicationLookupOption($pmid, $record->doi, [
+                'identifier_source' => $record->identifier_source,
                 'citation' => $record->citation,
                 'title' => $record->title,
                 'journal' => $record->journal,
                 'year' => $record->year,
                 'is_local' => true,
-            ];
+            ]);
+
+            $this->addPublicationLookupOption($options, $option);
         }
 
         try {
@@ -223,20 +224,16 @@ class LabUploadController extends Controller
             $result = $europePmc->search($query, SortBy::SCORE, SortOrder::DESC, 1, 10);
 
             foreach (($result['records'] ?? []) as $record) {
-                $mapped = $this->mapEuropePmcRecord($record);
+                $option = $this->mapEuropePmcRecord($record);
 
-                if (! isset($mapped['pmid']) || ! is_string($mapped['pmid']) || $mapped['pmid'] === '') {
-                    continue;
-                }
-
-                $recordsByPmid[$mapped['pmid']] = $mapped;
+                $this->addPublicationLookupOption($options, $option);
             }
         } catch (Throwable) {
             // Best effort lookup only.
         }
 
         return response()->json([
-            'data' => array_values($recordsByPmid),
+            'data' => $options,
         ]);
     }
 
@@ -246,9 +243,10 @@ class LabUploadController extends Controller
         $user = $request->user();
         abort_unless($user, 401);
 
-        $result = DB::transaction(function () use ($request, $validated, $user): array {
-            $publication = $this->resolvePublication($validated);
+        // Before the transaction: it may wait for Europe PMC and CrossRef.
+        $publication = $this->resolvePublication($validated);
 
+        $result = DB::transaction(function () use ($request, $validated, $user, $publication): array {
             $datasetName = isset($validated['dataset_name']) && trim($validated['dataset_name']) !== ''
                 ? trim($validated['dataset_name'])
                 : sprintf('User upload [%s] by %s', now()->format('Y-m-d H:i'), $user->name);
@@ -324,7 +322,7 @@ class LabUploadController extends Controller
                     'method_id' => $validated['method_id'],
                     'membrane_id' => $validated['membrane_id'],
                     'publication_id' => $publication->id,
-                    'publication_pmid' => $validated['publication_pmid'],
+                    'publication_reference' => $validated['publication_reference'],
                     'comment' => $validated['comment'] ?? null,
                     'file_name' => $uploadedFile->getClientOriginalName(),
                     'file_size' => $uploadedFile->getSize(),
@@ -711,109 +709,92 @@ class LabUploadController extends Controller
     //     };
     // }
 
+    /**
+     * The publication named by the uploader's PubMed ID or DOI, stored from
+     * Europe PMC or CrossRef when MolMeDB does not have it yet.
+     *
+     * @param  array{publication_reference: string}  $validated
+     */
     private function resolvePublication(array $validated): Publication
     {
-        $pmid = isset($validated['publication_pmid']) && is_string($validated['publication_pmid'])
-            ? trim($validated['publication_pmid'])
-            : '';
-
-        if ($pmid === '') {
-            throw ValidationException::withMessages([
-                'publication_pmid' => 'Publication PMID is required.',
-            ]);
-        }
-
-        $publication = Publication::query()
-            ->where('identifier', $pmid)
-            ->where('identifier_source', Sources::MED->value)
-            ->first();
-
-        if ($publication) {
-            return $publication;
-        }
-
-        $record = null;
-
         try {
-            $record = (new EuropePMC)->detailOrThrow($pmid, Sources::MED);
-        } catch (ExternalServiceUnavailableException) {
+            return app(PublicationReferenceResolver::class)->resolveOrCreatePublication($validated['publication_reference']);
+        } catch (ExternalServiceUnavailableException $exception) {
             throw ValidationException::withMessages([
-                'publication_pmid' => 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.',
+                'publication_reference' => str_replace('EuropePMC', 'Europe PMC', $exception->service).' could not be reached, so the publication could not be verified. Please try again in a few minutes.',
             ]);
-        } catch (Throwable) {
-            $record = null;
-        }
-
-        if (! $record instanceof Record) {
+        } catch (PublicationReferenceNotFoundException) {
             throw ValidationException::withMessages([
-                'publication_pmid' => 'Publication was not found in Europe PMC.',
+                'publication_reference' => 'Publication was not found in Europe PMC or CrossRef.',
             ]);
         }
-
-        $doi = $record->doi ? trim($record->doi) : null;
-        $identifier = $record->id ? trim($record->id) : $pmid;
-        $identifierSource = $record->source?->value ?? Sources::MED->value;
-
-        $publication = new Publication;
-
-        $publication->citation = Str::limit(
-            $record->citation() ?: ($record->title ?? $doi ?? 'Unknown citation'),
-            1024
-        );
-        $publication->title = $record->title ? Str::limit($record->title, 512) : null;
-        $publication->doi = $doi;
-        $publication->identifier = $identifier;
-        $publication->identifier_source = $identifierSource;
-        $publication->journal = $record->journal?->title;
-        $publication->volume = $record->journal?->volume;
-        $publication->issue = $record->journal?->issue;
-        $publication->page = $record->pageInfo;
-        $publication->year = is_numeric($record->journal?->yearOfPublication) ? (int) $record->journal?->yearOfPublication : null;
-        $publication->published_at = null;
-        if (is_string($record->journal?->dateOfPublication) && trim($record->journal->dateOfPublication) !== '') {
-            try {
-                $publication->published_at = Carbon::parse($record->journal->dateOfPublication)->toDateString();
-            } catch (Throwable) {
-                $publication->published_at = null;
-            }
-        }
-        $publication->validated_at = now();
-        $publication->save();
-
-        if (is_array($record->authors) && count($record->authors) > 0) {
-            foreach ($record->authors as $author) {
-                $authorModel = Author::firstOrCreate([
-                    'first_name' => $author->firstName,
-                    'last_name' => $author->lastName,
-                    'full_name' => $author->fullName,
-                    'affiliation' => $author->affiliations && count($author->affiliations) > 0 ? $author->affiliations[0] : null,
-                ]);
-
-                $publication->authors()->syncWithoutDetaching([$authorModel->id]);
-            }
-        }
-
-        return $publication->refresh();
     }
 
-    private function mapEuropePmcRecord(Record $record): array
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function mapEuropePmcRecord(Record $record): ?array
     {
         $identifier = is_string($record->id) ? trim($record->id) : '';
-        $source = $record->source?->value;
+        $pmid = $record->source === Sources::MED ? $identifier : $record->pmid;
 
-        if ($source !== Sources::MED->value || $identifier === '' || ! ctype_digit($identifier)) {
-            return [];
-        }
-
-        return [
-            'provider' => 'europe_pmc',
-            'pmid' => $identifier,
-            'identifier_source' => Sources::MED->value,
+        return $this->publicationLookupOption($pmid, $record->doi, [
+            'identifier_source' => $record->source?->value,
             'citation' => $record->citation(),
             'title' => $record->title,
             'journal' => $record->journal?->title,
             'year' => $record->journal?->yearOfPublication,
             'is_local' => false,
+        ]);
+    }
+
+    /**
+     * A lookup option named by its PubMed ID, or by its DOI when it has none;
+     * null for a publication with neither.
+     *
+     * @param  array<string, mixed>  $details
+     * @return array<string, mixed>|null
+     */
+    private function publicationLookupOption(?string $pmid, ?string $doi, array $details): ?array
+    {
+        $pmid = trim((string) $pmid);
+        $pmid = ctype_digit($pmid) ? $pmid : null;
+        $doi = app(PublicationReferenceResolver::class)->normalizeReference((string) $doi);
+        $doi = preg_match(StoreLabUploadRequest::DOI_PATTERN, $doi) ? $doi : null;
+        $reference = $pmid ?? $doi;
+
+        if ($reference === null) {
+            return null;
+        }
+
+        return [
+            'provider' => 'europe_pmc',
+            'reference' => $reference,
+            'pmid' => $pmid,
+            'doi' => $doi,
+            ...$details,
         ];
+    }
+
+    /**
+     * Adds the option unless one for the same paper, by PubMed ID or DOI, is listed already.
+     *
+     * @param  array<int, array<string, mixed>>  $options
+     * @param  array<string, mixed>|null  $option
+     */
+    private function addPublicationLookupOption(array &$options, ?array $option): void
+    {
+        if ($option === null) {
+            return;
+        }
+
+        foreach ($options as $listed) {
+            if (($option['pmid'] !== null && $option['pmid'] === $listed['pmid'])
+                || ($option['doi'] !== null && $listed['doi'] !== null && mb_strtolower($option['doi']) === mb_strtolower($listed['doi']))) {
+                return;
+            }
+        }
+
+        $options[] = $option;
     }
 }

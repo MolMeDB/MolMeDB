@@ -93,7 +93,7 @@ class Record
             return $this->authorString;
         }
 
-        return implode(', ', array_map(fn ($author) => $author->getFullName(), $this->authors));
+        return implode(', ', array_filter(array_map(fn ($author) => $author->getFullName(), $this->authors ?? [])));
     }
 
     public static function fromCrossRefResponse(array $data): Record
@@ -121,8 +121,10 @@ class Record
             ),
             is_array($title) && count($title) ? $title[0] : null,
             null,
+            // An organization or a single-name author comes without "given",
+            // an organization with its "name" only.
             array_map(fn ($author) => new Author(
-                self::getValue($author, 'given').' '.self::getValue($author, 'family'),
+                trim(self::getValue($author, 'given').' '.self::getValue($author, 'family')) ?: self::getValue($author, 'name'),
                 self::getValue($author, 'given'),
                 self::getValue($author, 'family'),
                 null,
@@ -164,7 +166,8 @@ class Record
             self::getValue($data, 'title'),
             self::getValue($data, 'authorString'),
             array_map(fn ($author) => new Author(
-                self::getValue($author, 'fullName'),
+                // A consortium is named by "collectiveName" only.
+                self::getValue($author, 'fullName') ?? self::getValue($author, 'collectiveName'),
                 self::getValue($author, 'firstName'),
                 self::getValue($author, 'lastName'),
                 self::getValue($author, 'initials'),

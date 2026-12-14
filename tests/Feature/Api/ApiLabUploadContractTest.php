@@ -267,7 +267,7 @@ test('lab upload store endpoint keeps its contract', function () {
             'comment' => 'Measured at 25 °C.',
             'method_id' => $world['method']->id,
             'membrane_id' => $world['membrane']->id,
-            'publication_pmid' => '14998573',
+            'publication_reference' => '14998573',
             'publication_lookup_provider' => 'europe_pmc',
             'publication_lookup_source' => 'MED',
             'turnstile_token' => 'test-token',

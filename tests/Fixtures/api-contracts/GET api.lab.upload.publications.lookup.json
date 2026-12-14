@@ -6,11 +6,13 @@
         "data": [
             {
                 "citation": "string",
+                "doi": "string",
                 "identifier_source": "string",
                 "is_local": "boolean",
                 "journal": "string",
                 "pmid": "string",
                 "provider": "string",
+                "reference": "string",
                 "title": "string",
                 "year": "number|string"
             }

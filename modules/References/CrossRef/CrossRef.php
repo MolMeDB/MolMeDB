@@ -64,7 +64,7 @@ class CrossRef
         try {
             $response = Http::timeout(10)
                 ->acceptJson()
-                ->get("{$this->baseUrl}/works/$doi");
+                ->get("{$this->baseUrl}/works/".implode('/', array_map('rawurlencode', explode('/', $doi))));
         } catch (ConnectionException $exception) {
             throw ExternalServiceUnavailableException::connectionFailed(self::SERVICE, $exception);
         }

@@ -18,6 +18,7 @@ class UploadQueueResource extends JsonResource
         'dataset_type',
         'dataset_name',
         'publication_pmid',
+        'publication_reference',
         'comment',
         'file_name',
         'file_size',

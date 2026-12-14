@@ -73,7 +73,7 @@ function submitUpload(User $uploader, int $type, string $csv): UploadQueue
             'dataset_name' => 'Workflow dataset',
             'method_id' => $type === Dataset::TYPE_PASSIVE ? createApiMethod()->id : null,
             'membrane_id' => $type === Dataset::TYPE_PASSIVE ? createApiMembrane()->id : null,
-            'publication_pmid' => '4001',
+            'publication_reference' => '4001',
             'turnstile_token' => 'test-token',
             'file' => UploadedFile::fake()->createWithContent('interactions.csv', $csv),
         ])

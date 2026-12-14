@@ -90,6 +90,28 @@ test('an unknown DOI is looked up in CrossRef and stored with its authors', func
         ->and(Publication::query()->where('doi', $doi)->count())->toBe(1);
 });
 
+test('authors with a single name or no name at all do not stop a publication from being stored', function () {
+    $doi = uniqueDoi();
+    $work = crossRefWork($doi);
+    $work['message']['author'] = [
+        ['family' => 'Mehr-un-Nisa', 'affiliation' => []],
+        ['name' => 'Membrane Permeability Consortium'],
+        ['affiliation' => [['name' => 'Nameless Lab']]],
+        ['given' => 'Jane', 'family' => 'Doe', 'affiliation' => [['name' => str_repeat('a', 600)]]],
+    ];
+    Http::fake(['https://crossref.test/works/*' => Http::response($work)]);
+
+    $publication = app(PublicationReferenceResolver::class)->resolveOrCreatePublication($doi);
+    $authors = $publication->authors->sortBy('id')->values();
+
+    expect($authors->map->only(['first_name', 'last_name', 'full_name'])->all())->toBe([
+        ['first_name' => null, 'last_name' => 'Mehr-un-Nisa', 'full_name' => 'Mehr-un-Nisa'],
+        ['first_name' => null, 'last_name' => null, 'full_name' => 'Membrane Permeability Consortium'],
+        ['first_name' => 'Jane', 'last_name' => 'Doe', 'full_name' => 'Jane Doe'],
+    ])
+        ->and(Str::length($authors[2]->affiliation))->toBe(503);
+});
+
 test('a DOI unknown to CrossRef is searched for in EuropePMC', function () {
     $doi = uniqueDoi();
     Http::fake([

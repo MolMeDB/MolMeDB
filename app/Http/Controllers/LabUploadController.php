@@ -777,14 +777,11 @@ class LabUploadController extends Controller
 
         if (is_array($record->authors) && count($record->authors) > 0) {
             foreach ($record->authors as $author) {
-                $authorModel = Author::firstOrCreate([
-                    'first_name' => $author->firstName,
-                    'last_name' => $author->lastName,
-                    'full_name' => $author->fullName,
-                    'affiliation' => $author->affiliations && count($author->affiliations) > 0 ? $author->affiliations[0] : null,
-                ]);
+                $authorModel = Author::firstOrCreateFromReference($author);
 
-                $publication->authors()->syncWithoutDetaching([$authorModel->id]);
+                if ($authorModel) {
+                    $publication->authors()->syncWithoutDetaching([$authorModel->id]);
+                }
             }
         }
 

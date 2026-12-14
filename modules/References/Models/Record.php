@@ -121,8 +121,10 @@ class Record
             ),
             is_array($title) && count($title) ? $title[0] : null,
             null,
+            // An organization or a single-name author comes without "given",
+            // an organization with its "name" only.
             array_map(fn ($author) => new Author(
-                self::getValue($author, 'given').' '.self::getValue($author, 'family'),
+                trim(self::getValue($author, 'given').' '.self::getValue($author, 'family')) ?: self::getValue($author, 'name'),
                 self::getValue($author, 'given'),
                 self::getValue($author, 'family'),
                 null,

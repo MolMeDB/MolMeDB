@@ -6,7 +6,6 @@ use App\Models\Author;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Isolatable;
 use Modules\References\EuropePMC\Enums\Sources;
-use Illuminate\Support\Str;
 
 class ValidatePublications extends Command implements Isolatable
 {
@@ -31,10 +30,11 @@ class ValidatePublications extends Command implements Isolatable
     {
         $this->info('Starting validation of all not-validated publications...');
 
-        $europePMC = new \Modules\References\EuropePMC\EuropePMC();
+        $europePMC = new \Modules\References\EuropePMC\EuropePMC;
 
-        if(!$europePMC->connected()) {
+        if (! $europePMC->connected()) {
             $this->fail('EuropePMC is not connected. Stopping...');
+
             return;
         }
 
@@ -46,15 +46,13 @@ class ValidatePublications extends Command implements Isolatable
 
         $progressBar = $this->output->createProgressBar(count($publications));
 
-        foreach($publications as $publication) 
-        {
-            $this->info('Validating publication ' . $publication->id);
+        foreach ($publications as $publication) {
+            $this->info('Validating publication '.$publication->id);
             $record = $europePMC->detail($publication->identifier, Sources::tryFrom($publication->identifier_source));
 
             $progressBar->advance();
 
-            if($record)
-            {
+            if ($record) {
                 $publication->title = $record->title;
                 $publication->journal = $record->journal?->title;
                 $publication->volume = $record->journal?->volume;
@@ -67,26 +65,16 @@ class ValidatePublications extends Command implements Isolatable
 
                 $publication->authors()->detach();
 
-                foreach($record->authors as $author)
-                {
-                    if(!$author->firstName || !$author->lastName)
-                        continue;
+                foreach ($record->authors as $author) {
+                    $authorModel = Author::firstOrCreateFromReference($author);
 
-                    // Add author if not exists
-                    $authorModel = Author::firstOrCreate([
-                        'first_name' => $author->firstName,
-                        'last_name' => $author->lastName,
-                        'full_name' => $author->fullName, 
-                        'affiliation' => $author->affiliations && count($author->affiliations) ? Str::limit($author->affiliations[0], 500) : null
-                    ]);
-
-                    $publication->authors()->syncWithoutDetaching($authorModel->id);
+                    if ($authorModel) {
+                        $publication->authors()->syncWithoutDetaching([$authorModel->id]);
+                    }
                 }
 
                 $this->info('## Publication validated!');
-            }
-            else
-            {
+            } else {
                 $this->warn('## Publication not found on remote server.');
             }
         }
@@ -96,15 +84,14 @@ class ValidatePublications extends Command implements Isolatable
         // Remove all unassigned authors
         $toDelete = Author::whereDoesntHave('publications')->count();
 
-        if($toDelete > 0)
-        {
-            $this->warn('Deleting ' . $toDelete . ' unassigned authors...');
+        if ($toDelete > 0) {
+            $this->warn('Deleting '.$toDelete.' unassigned authors...');
             Author::whereDoesntHave('publications')->delete();
         }
 
         $not_validated = \App\Models\Publication::whereNull('validated_at')
             ->count();
 
-        $this->info('Done! Total ' . $not_validated . ' publications remaining not validated.');
+        $this->info('Done! Total '.$not_validated.' publications remaining not validated.');
     }
 }

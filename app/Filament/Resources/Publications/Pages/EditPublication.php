@@ -76,15 +76,11 @@ class EditPublication extends EditRecord
 
                 // Add authors
                 foreach ($record->authors as $author) {
-                    // Add author if not exists
-                    $authorModel = Author::firstOrCreate([
-                        'first_name' => $author->firstName,
-                        'last_name' => $author->lastName,
-                        'full_name' => $author->fullName,
-                        'affiliation' => $author->affiliations && count($author->affiliations) ? $author->affiliations[0] : null,
-                    ]);
+                    $authorModel = Author::firstOrCreateFromReference($author);
 
-                    $this->record->authors()->syncWithoutDetaching($authorModel->id);
+                    if ($authorModel) {
+                        $this->record->authors()->syncWithoutDetaching([$authorModel->id]);
+                    }
                 }
             } else {
                 $data['identifier'] = null;
@@ -110,15 +106,11 @@ class EditPublication extends EditRecord
                 $data['validated_at'] = now();
 
                 foreach ($record->authors as $author) {
-                    // Add author if not exists
-                    $authorModel = Author::firstOrCreate([
-                        'first_name' => $author->firstName,
-                        'last_name' => $author->lastName,
-                        'full_name' => $author->fullName,
-                        'affiliation' => $author->affiliations && count($author->affiliations) ? $author->affiliations[0] : null,
-                    ]);
+                    $authorModel = Author::firstOrCreateFromReference($author);
 
-                    $this->record->authors()->syncWithoutDetaching($authorModel->id);
+                    if ($authorModel) {
+                        $this->record->authors()->syncWithoutDetaching([$authorModel->id]);
+                    }
                 }
             } else {
                 Notification::make()

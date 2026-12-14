@@ -33,6 +33,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   citations name them by their full name (#87).
 - A DOI holding characters such as `#` or `?` is sent to CrossRef
   encoded, so its publication can be found (#87).
+- The sign-in page of the administration offers "Forgot password?" again.
+  It opens the password reset of the frontend, which serves the same
+  accounts; the administration has no reset of its own (#89).
 
 ### Deployment
 

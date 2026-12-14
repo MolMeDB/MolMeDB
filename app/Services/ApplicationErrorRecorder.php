@@ -98,8 +98,12 @@ class ApplicationErrorRecorder
      * The message without what makes it long or private, as far as that can
      * be told: of a failed query only the first line of the database's
      * answer is kept (not the SQL with its values, and not the DETAIL line
-     * that quotes the row), a value the database refused is left out, and
-     * e-mail addresses are masked.
+     * that quotes the row), a value the database refused is left out,
+     * e-mail addresses are masked, and so are credentials in an address
+     * (user:password@ or :password@), secret parameters (key=value,
+     * "key": "value"), authorization headers and bearer tokens. Bytes that
+     * are not UTF-8 (a quoted cell of a Latin-2 file) are replaced, so the
+     * summary can always be stored and sent.
      */
     public static function summarize(Throwable $exception): string
     {
@@ -107,13 +111,17 @@ class ApplicationErrorRecorder
             ? $exception->getPrevious()->getMessage()
             : $exception->getMessage();
 
-        $message = Str::before($message, ' (Connection: ');
+        $message = Str::before(mb_scrub($message, 'UTF-8'), ' (Connection: ');
 
         if ($exception instanceof QueryException) {
             $message = preg_split('/\R\s*(DETAIL|CONTEXT|HINT|QUERY|LINE \d+):/', $message)[0];
             $message = preg_replace('/(invalid input [^:"]*): ".*"/s', '$1: "…"', $message) ?? $message;
         }
 
+        $message = preg_replace('#(\w+://)[^/\s:@]*:[^/\s@]*@#', '$1[credentials]@', $message) ?? $message;
+        $message = preg_replace('/\b(Authorization["\']?\s*[:=]\s*["\']?)(?:(?:Bearer|Basic|token)\s+)?[^\s"\',}&]+/i', '$1[hidden]', $message) ?? $message;
+        $message = preg_replace('/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/i', '$1 [hidden]', $message) ?? $message;
+        $message = preg_replace('/\b([\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|signature|sig)[\w.-]*["\']?\s*[:=]\s*["\']?)(?!\[hidden\])[^&\s"\'<>,}]+/i', '$1[hidden]', $message) ?? $message;
         $message = preg_replace('/[\w.+-]+@[\w-]+(\.[\w-]+)+/', '[e-mail]', $message) ?? $message;
 
         return Str::limit(Str::squish($message), 300, '…');
@@ -139,7 +147,7 @@ class ApplicationErrorRecorder
      * exception is created where it is thrown, which for a failed query is
      * inside the framework and says nothing.
      */
-    private static function location(Throwable $exception): string
+    public static function location(Throwable $exception): string
     {
         $frames = [
             ['file' => $exception->getFile(), 'line' => $exception->getLine()],

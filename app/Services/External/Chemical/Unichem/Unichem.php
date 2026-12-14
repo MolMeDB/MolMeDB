@@ -2,6 +2,7 @@
 
 namespace App\Services\External\Chemical\Unichem;
 
+use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
@@ -103,7 +104,7 @@ class Unichem
 
         // "Not found" is an answer; an outage is not, and must not be read
         // (or cached) as an identifier that does not exist.
-        if ($response->serverError() || $response->status() === 429) {
+        if (ExternalServiceUnavailableException::isOutage($response)) {
             throw new UnichemUnavailableException('UniChem answered with HTTP '.$response->status().'.');
         }
 

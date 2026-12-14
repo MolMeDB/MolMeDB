@@ -25,6 +25,7 @@ use App\Models\NotificationTemplate;
 use App\Models\Publication;
 use App\Models\UploadQueue;
 use App\Services\EmailLoginService;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\LabUploadAdminDigestQueue;
 use App\Services\NotificationService;
 use App\Services\PublicationReferenceResolver;
@@ -718,6 +719,10 @@ class LabUploadController extends Controller
     {
         try {
             return app(PublicationReferenceResolver::class)->resolveOrCreatePublication($validated['publication_reference']);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw ValidationException::withMessages([
+                'publication_reference' => "{$exception->service} could not be reached, so the publication could not be verified. Please try again in a few minutes.",
+            ]);
         } catch (PublicationReferenceNotFoundException) {
             throw ValidationException::withMessages([
                 'publication_reference' => 'Publication was not found in Europe PMC or CrossRef.',

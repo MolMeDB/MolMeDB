@@ -14,6 +14,7 @@ use App\Filament\Resources\SharedRelationManagers\InteractionsPassiveRelationMan
 use App\Filament\Resources\SharedRelationManagers\MembranesRelationManager;
 use App\Filament\Resources\SharedRelationManagers\MethodsRelationManager;
 use App\Models\Publication;
+use App\Services\External\ExternalServiceUnavailableException;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -39,6 +40,7 @@ use Modules\References\EuropePMC\Enums\Query\SortBy;
 use Modules\References\EuropePMC\Enums\Query\SortOrder;
 use Modules\References\EuropePMC\Enums\Sources;
 use Modules\References\EuropePMC\EuropePMC;
+use Throwable;
 
 class PublicationResource extends Resource
 {
@@ -135,7 +137,21 @@ class PublicationResource extends Resource
                                     ->modalDescription('Are you sure you want to revalidate fields based on PMID? This will overwrite the existing values.')
                                     ->action(function (Set $set, Get $get, $state) use ($europePMC) {
                                         // Try to find the record
-                                        $record = $europePMC->detail($state, Sources::tryFrom($get('identifier_source')));
+                                        $source = Sources::tryFrom((string) $get('identifier_source'));
+
+                                        try {
+                                            $record = $state && $source ? $europePMC->detailOrThrow((string) $state, $source) : null;
+                                        } catch (ExternalServiceUnavailableException) {
+                                            Notification::make()
+                                                ->title('Europe PMC could not be reached')
+                                                ->body('Nothing was changed. Please try again in a few minutes.')
+                                                ->danger()
+                                                ->send();
+
+                                            return;
+                                        } catch (Throwable) {
+                                            $record = null;
+                                        }
 
                                         if (! $record) {
                                             // Not found?

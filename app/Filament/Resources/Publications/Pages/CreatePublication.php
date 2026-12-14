@@ -2,25 +2,33 @@
 
 namespace App\Filament\Resources\Publications\Pages;
 
+use App\Filament\Resources\Publications\Pages\Concerns\LooksUpPublicationRecord;
 use App\Filament\Resources\Publications\PublicationResource;
 use App\Models\Author;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
-use Modules\References\CrossRef\CrossRef;
-use Modules\References\EuropePMC\Enums\Sources;
-use Modules\References\EuropePMC\EuropePMC;
+use Modules\References\Models\Record;
 
 class CreatePublication extends CreateRecord
 {
+    use LooksUpPublicationRecord;
+
     protected static string $resource = PublicationResource::class;
+
+    /**
+     * The record looked up before saving, whose authors afterCreate() adds.
+     * Asking again could meet an outage and save the publication as
+     * validated without authors.
+     */
+    protected ?Record $remoteRecord = null;
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        if (isset($data['identifier']) && isset($data['identifier_source'])) {
-            $service = new EuropePMC;
+        // An outage stops the creation (see lookUpPublicationRecord()).
+        $remoteRecord = $this->remoteRecord = $this->lookUpPublicationRecord($data);
 
-            // Find data on remote server and save all details
-            $record = $service->detail($data['identifier'], Sources::tryFrom($data['identifier_source']));
+        if (isset($data['identifier']) && isset($data['identifier_source'])) {
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;
@@ -39,8 +47,7 @@ class CreatePublication extends CreateRecord
                     ->send();
             }
         } elseif (isset($data['doi'])) {
-            $service = new CrossRef;
-            $record = $service->work($data['doi']);
+            $record = $remoteRecord;
 
             if ($record) {
                 $data['title'] = $record->title;
@@ -65,17 +72,7 @@ class CreatePublication extends CreateRecord
 
     protected function afterCreate(): void
     {
-        $europePMC = new EuropePMC;
-        $crossRef = new CrossRef;
-
-        // Find data on remote server and save all details
-        $record = null;
-
-        if ($this->record->identifier && $this->record->identifier_source) {
-            $record = $europePMC->detail($this->record->identifier, Sources::tryFrom($this->record->identifier_source));
-        } elseif ($this->record->doi) {
-            $record = $crossRef->work($this->record->doi);
-        }
+        $record = $this->remoteRecord;
 
         if ($record) {
             foreach ($record->authors as $author) {

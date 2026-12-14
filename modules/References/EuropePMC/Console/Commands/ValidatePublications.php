@@ -3,6 +3,7 @@
 namespace Modules\References\EuropePMC\Console\Commands;
 
 use App\Models\Author;
+use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Isolatable;
 use Modules\References\EuropePMC\Enums\Sources;
@@ -48,7 +49,19 @@ class ValidatePublications extends Command implements Isolatable
 
         foreach ($publications as $publication) {
             $this->info('Validating publication '.$publication->id);
-            $record = $europePMC->detail($publication->identifier, Sources::tryFrom($publication->identifier_source));
+            $source = Sources::tryFrom($publication->identifier_source);
+
+            try {
+                $record = $source ? $europePMC->detailOrThrow($publication->identifier, $source) : null;
+            } catch (ExternalServiceUnavailableException $exception) {
+                // An outage is no answer: the publication stays not validated
+                // for the next run, and so do the rest, instead of each one
+                // waiting for the same timeout.
+                $this->warn('## EuropePMC could not be reached ('.rtrim($exception->getMessage(), '.').'). Stopping; the next run continues.');
+                break;
+            } catch (\Throwable) {
+                $record = null;
+            }
 
             $progressBar->advance();
 

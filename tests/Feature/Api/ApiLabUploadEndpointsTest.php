@@ -9,6 +9,7 @@ use App\Models\Permission;
 use App\Models\Publication;
 use App\Models\UploadQueue;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -305,6 +306,37 @@ test('lab upload endpoint rejects a reference that is neither a PMID nor a DOI o
 })->with([
     'free text' => ['membrane paper'],
     'unknown DOI' => ['10.5555/unknown-preprint'],
+]);
+
+test('lab upload says Europe PMC or CrossRef could not be reached instead of that the publication was not found', function (string $reference, Closure $response, string $message) {
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
+    config()->set('services.crossref.endpoint', 'https://crossref.test');
+    config()->set('services.turnstile.enabled', false);
+    Storage::fake('public');
+    Http::fake([
+        'https://europepmc.test/*' => $response(),
+        'https://crossref.test/*' => $response(),
+    ]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_reference' => $reference,
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.publication_reference.0', $message);
+
+    expect(UploadQueue::query()->count())->toBe(0)
+        ->and(Publication::query()->count())->toBe(0);
+})->with([
+    'PMID, timeout' => ['4001', fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out'), 'EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'PMID, server error (503)' => ['4001', fn () => Http::response('Service unavailable', 503), 'EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'PMID, not found (404)' => ['4001', fn () => Http::response(['errMsg' => 'not found'], 404), 'Publication was not found in Europe PMC or CrossRef.'],
+    'DOI, server error (503)' => ['10.5555/outage', fn () => Http::response('Service unavailable', 503), 'CrossRef and EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
 ]);
 
 test('lab upload my-uploads endpoint returns only authenticated user records', function () {

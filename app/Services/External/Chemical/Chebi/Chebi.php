@@ -2,12 +2,16 @@
 
 namespace App\Services\External\Chemical\Chebi;
 
+use App\Services\External\ExternalServiceUnavailableException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class Chebi
 {
+    private const SERVICE = 'ChEBI';
+
     private string $apiUrl;
 
     public function __construct()
@@ -15,6 +19,9 @@ class Chebi
         $this->apiUrl = (string) config('services.chebi.base_api_url');
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when ChEBI gives no usable answer
+     */
     public function existsById(string $chebi_id): bool
     {
         $record = $this->getById($chebi_id);
@@ -22,6 +29,9 @@ class Chebi
         return $record !== null;
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when ChEBI gives no usable answer
+     */
     public function getById(string $chebi_id): ?ChebiRecord
     {
         $response = $this->makeRequest('/compound/'.$this->pathSegment($chebi_id), [
@@ -70,6 +80,9 @@ class Chebi
         return rawurlencode((string) preg_replace('/^CHEBI:/i', '', trim($chebi_id)));
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when ChEBI gives no usable answer
+     */
     private function makeRequest(string $endpoint, array $params = [], int $timeout = 5): array|string|null
     {
         $url = rtrim($this->apiUrl, '/').'/'.ltrim($endpoint, '/');
@@ -83,14 +96,16 @@ class Chebi
                 // A 4xx answer is final; only an outage is worth a second try.
                 ->retry(2, 100, fn (Throwable $exception): bool => ! $exception instanceof RequestException || $exception->response->serverError(), throw: false)
                 ->get($url, $params);
-
-            if ($response->successful()) {
-                return $response->json();
-            }
-
-            return null;
-        } catch (Throwable) {
-            return null;
+        } catch (ConnectionException $exception) {
+            throw ExternalServiceUnavailableException::connectionFailed(self::SERVICE, $exception);
         }
+
+        // "Not found" is an answer; an outage is not, and must not be read
+        // (or cached) as an identifier that does not exist.
+        if (ExternalServiceUnavailableException::isOutage($response)) {
+            throw ExternalServiceUnavailableException::fromResponse(self::SERVICE, $response);
+        }
+
+        return $response->successful() ? $response->json() : null;
     }
 }

@@ -9,7 +9,9 @@ use App\Rules\UploadFile\Identifiers\ColumnChebi;
 use App\Rules\UploadFile\Identifiers\ColumnChembl;
 use App\Rules\UploadFile\Identifiers\ColumnPdb;
 use App\Rules\UploadFile\Identifiers\ColumnPubchem;
+use App\Services\AdminUrlGenerator;
 use App\Services\External\Chemical\Unichem\Unichem;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\LabUploadAdminDigestQueue;
 use App\Services\SystemActivityLogger;
 use App\Services\UploadQueueDetailedValidator;
@@ -26,7 +28,7 @@ use PDOException;
 use RuntimeException;
 use Throwable;
 
-class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
+class ProcessUploadQueueRecord implements DescribesFailure, ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
@@ -34,6 +36,15 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
     use SerializesModels;
 
     private const UNICHEM_RETRY_DELAY_SECONDS = 1800;
+
+    /**
+     * An external lookup (EuropePMC, CrossRef, ChEBI, UniChem, UniProt, RDKit)
+     * that could not be reached is retried every 10 minutes, for 2 hours at
+     * most at the same row.
+     */
+    private const EXTERNAL_SERVICE_RETRY_DELAY_SECONDS = 600;
+
+    private const EXTERNAL_SERVICE_MAX_RETRIES = 12;
 
     private const DEADLINE_RELEASE_BUFFER_SECONDS = 180;
 
@@ -197,6 +208,8 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
                 ->info('Upload import preparation finished', $summary);
 
             $this->logCompletedActivity($activityLogger, $record, 'imported', $summary);
+        } catch (ExternalServiceUnavailableException $exception) {
+            $this->waitForExternalService($record->refresh(), $exception);
         } catch (Throwable $throwable) {
             $record->refresh();
 
@@ -265,6 +278,43 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
                 $throwable?->getMessage() ?? 'Upload processing failed.',
             );
         }
+    }
+
+    /**
+     * The upload this job worked on, for the job-failure notification: its
+     * number, file, dataset and state, and its page in the administration.
+     *
+     * @return array{subject: string, details: array<string, string>, admin_url?: string}
+     */
+    public function failureContext(): array
+    {
+        $record = UploadQueue::query()->with(['file', 'dataset'])->find($this->recordId);
+        $subject = 'upload #'.$this->recordId;
+
+        if (! $record) {
+            return [
+                'subject' => $subject,
+                'details' => ['Upload' => '#'.$this->recordId.' (the record no longer exists)'],
+            ];
+        }
+
+        $details = ['Upload' => '#'.$record->getKey()];
+
+        if (filled($record->file?->name)) {
+            $details['File'] = (string) $record->file->name;
+        }
+
+        if ($record->dataset) {
+            $details['Dataset'] = trim($record->dataset->name.' (#'.$record->dataset->getKey().')');
+        }
+
+        $details['Upload state'] = (string) (UploadQueue::enumState((int) $record->state) ?? $record->state);
+
+        return [
+            'subject' => $subject,
+            'details' => $details,
+            'admin_url' => app(AdminUrlGenerator::class)->uploadQueueEditUrl($record),
+        ];
     }
 
     /**
@@ -361,7 +411,8 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
                 $result['config']['validated_rows'] ?? null,
                 $result['config']['validated_at'] ?? null,
                 now()->toISOString(),
-            );
+            )
+            ->withoutExternalServiceRetries();
         $record->save();
 
         if (! empty($result['row_errors'] ?? [])) {
@@ -440,6 +491,89 @@ class ProcessUploadQueueRecord implements ShouldBeUnique, ShouldQueue
         );
 
         $this->release(self::UNICHEM_RETRY_DELAY_SECONDS);
+    }
+
+    /**
+     * An outage of an external service says nothing about the uploaded data,
+     * so the job waits and retries (the validator and the importer saved a
+     * checkpoint before the row they could not check). Only when the service
+     * stays unreachable at the same row does the upload fail, saying which
+     * service it was; an outage at a later row starts counting again.
+     */
+    private function waitForExternalService(UploadQueue $record, ExternalServiceUnavailableException $exception): void
+    {
+        $progress = $record->config->processingProgress();
+        $nextLine = $progress['next_line'] ?? null;
+        $position = ($progress['phase'] ?? 'start').':'.($nextLine ?? '-');
+        $retries = $record->config->externalServiceRetryPosition() === $position
+            ? $record->config->externalServiceRetries()
+            : 0;
+        $importing = $record->config->detailedValidationPassed();
+        $logType = $importing
+            ? UploadQueueLogTypeEnums::UPLOAD_RUN
+            : UploadQueueLogTypeEnums::VALIDATION_RUN;
+
+        Log::channel('upload')->warning('Upload processing could not reach an external service.', [
+            'record_id' => $this->recordId,
+            'service' => $exception->service,
+            'retries' => $retries,
+            'message' => $exception->getMessage(),
+        ]);
+
+        // Every release counts against $tries, so a long upload hit by
+        // outages at many rows could run out of attempts before any one row
+        // runs out of retries; it stops here then, saying why, rather than
+        // with the queue's "attempted too many times".
+        $outOfAttempts = $this->attempts() >= $this->tries;
+
+        if ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES || $outOfAttempts) {
+            $hours = (int) round(self::EXTERNAL_SERVICE_MAX_RETRIES * self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS / 3600);
+            $message = ($retries >= self::EXTERNAL_SERVICE_MAX_RETRIES
+                    ? "Upload processing stopped because {$exception->service} could not be reached, not even after {$retries} retries over {$hours} hours. "
+                    : "Upload processing stopped because {$exception->service} could not be reached and the upload has used all {$this->tries} attempts of its processing. ")
+                .($importing && is_numeric($nextLine)
+                    ? "The rows before line {$nextLine} were imported, the others were not."
+                    : 'The uploaded data were not found invalid; please try the upload again later.')
+                ."\n- ".$exception->getMessage();
+
+            $record->transitionToState(
+                UploadQueue::STATE_ERROR,
+                $message,
+                UploadQueueLogContextEnums::ERROR,
+                $logType,
+                [
+                    'service' => $exception->service,
+                    'retries' => $retries,
+                ],
+                null
+            );
+
+            $this->notifyAdmins(LabUploadAdminDigestQueue::EVENT_PROCESSING_ERROR, $record, $exception->getMessage());
+            $this->fail($exception);
+
+            return;
+        }
+
+        $record->config = $record->config->withExternalServiceRetries($retries + 1, $position);
+        $record->save();
+
+        $record->addStructuredLog(
+            "{$exception->service} could not be reached. Upload processing will be retried in ".intdiv(self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS, 60).' minutes.'
+                ."\n- ".$exception->getMessage(),
+            UploadQueueLogContextEnums::WARNING,
+            $logType,
+            $record->state,
+            [
+                'service' => $exception->service,
+                'retry' => $retries + 1,
+                'max_retries' => self::EXTERNAL_SERVICE_MAX_RETRIES,
+                'retry_delay_seconds' => self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS,
+                'retry_at' => now()->addSeconds(self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS)->toISOString(),
+            ],
+            null
+        );
+
+        $this->release(self::EXTERNAL_SERVICE_RETRY_DELAY_SECONDS);
     }
 
     /**

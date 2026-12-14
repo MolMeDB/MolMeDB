@@ -3,7 +3,9 @@
 namespace Modules\Rdkit;
 
 use App\Libraries\IdentifiersWorker;
+use App\Services\External\ExternalServiceUnavailableException;
 use Exception;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Modules\Rdkit\Response\ResponseInfo;
 
@@ -13,6 +15,8 @@ use Modules\Rdkit\Response\ResponseInfo;
  */
 class Rdkit extends IdentifiersWorker
 {
+    private const SERVICE = 'RDKit';
+
     /** SERVICE STATUS */
     private static $STATUS = false;
 
@@ -288,6 +292,46 @@ class Rdkit extends IdentifiersWorker
         } catch (Exception $e) {
             return false;
         }
+    }
+
+    /**
+     * The canonical form of the SMILES, or null when RDKit cannot read it
+     * (it answers 422). Unlike canonize_smiles(), an outage of RDKit is
+     * thrown instead of being answered like an invalid SMILES.
+     *
+     * @throws ExternalServiceUnavailableException when RDKit gives no usable answer
+     */
+    public function canonizeSmilesOrThrow(string $smiles): ?string
+    {
+        if (! self::$STATUS) {
+            throw new ExternalServiceUnavailableException(self::SERVICE, 'RDKit did not answer its connection check.');
+        }
+
+        try {
+            $response = Http::timeout(30)
+                ->acceptJson()
+                ->withUrlParameters(self::$url_parameters)
+                ->get('{+host}/structure/canonize', ['smi' => $smiles]);
+        } catch (ConnectionException $exception) {
+            throw ExternalServiceUnavailableException::connectionFailed(self::SERVICE, $exception);
+        }
+
+        if (ExternalServiceUnavailableException::isOutage($response)) {
+            throw ExternalServiceUnavailableException::fromResponse(self::SERVICE, $response);
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $body = $response->json();
+        if (! is_array($body)) {
+            throw new ExternalServiceUnavailableException(self::SERVICE, 'RDKit answered with a body that is not JSON.');
+        }
+
+        $canonical = $body['data'] ?? null;
+
+        return is_string($canonical) && trim($canonical) !== '' ? $canonical : null;
     }
 
     /**

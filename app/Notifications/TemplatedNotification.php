@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 class TemplatedNotification extends Notification implements ShouldQueue
 {
@@ -52,6 +53,12 @@ class TemplatedNotification extends Notification implements ShouldQueue
     }
 
     /**
+     * A push carries at most about 4 KB (the push service refuses more) and
+     * shows only its first lines; the whole message is on its page.
+     */
+    private const PUSH_BODY_LIMIT = 500;
+
+    /**
      * The stored copy of this notification (set by NotificationService
      * before sending), whose page the push opens.
      */
@@ -66,7 +73,7 @@ class TemplatedNotification extends Notification implements ShouldQueue
     {
         return new WebPushMessage(
             title: html_entity_decode($this->notificationTitle, ENT_QUOTES),
-            body: html_entity_decode(strip_tags($this->notificationBody), ENT_QUOTES),
+            body: Str::limit(Str::squish(html_entity_decode(strip_tags(preg_replace('#<(br|/li|/p)\b[^>]*>#i', ' ', $this->notificationBody) ?? $this->notificationBody), ENT_QUOTES)), self::PUSH_BODY_LIMIT, '…'),
             url: $this->userNotificationId !== null
                 ? UserNotification::frontendUrlFor($this->userNotificationId)
                 : self::relatedUrl($this->data),

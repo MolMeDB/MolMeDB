@@ -14,6 +14,7 @@ use App\Models\Membrane;
 use App\Models\NotificationTemplate;
 use App\Rules\TurnstileToken;
 use App\Services\EmailLoginService;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\NotificationService;
 use App\Services\PredictionAdminNotifier;
 use App\Services\PredictionSmilesCanonicalizer;
@@ -192,7 +193,7 @@ class PredictionsController extends Controller
         ]);
 
         return response()->json([
-            'data' => $canonicalizer->canonicalize($validated['smiles']),
+            'data' => $this->canonicalizeSmiles($canonicalizer, $validated['smiles']),
         ]);
     }
 
@@ -215,7 +216,7 @@ class PredictionsController extends Controller
             ->map(fn ($method): string => (string) $method)
             ->unique()
             ->values();
-        $canonicalized = $canonicalizer->canonicalize($validated['smiles']);
+        $canonicalized = $this->canonicalizeSmiles($canonicalizer, $validated['smiles']);
         $smiles = collect($canonicalized['smiles']);
 
         $existingMembraneIds = PredictionMembrane::query()
@@ -509,5 +510,23 @@ class PredictionsController extends Controller
             ->pluck('id')
             ->map(fn ($id): int => (int) $id)
             ->values();
+    }
+
+    /**
+     * An outage of the SMILES check asks the user to try again instead of
+     * answering a server error.
+     *
+     * @param  array<int, string>  $smiles
+     * @return array{smiles: array<int, string>, duplicates_removed: int}
+     */
+    private function canonicalizeSmiles(PredictionSmilesCanonicalizer $canonicalizer, array $smiles): array
+    {
+        try {
+            return $canonicalizer->canonicalize($smiles);
+        } catch (ExternalServiceUnavailableException) {
+            throw ValidationException::withMessages([
+                'smiles' => ['SMILES validation service is temporarily unavailable. Please try again in a few minutes.'],
+            ]);
+        }
     }
 }

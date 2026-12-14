@@ -3,6 +3,7 @@
 namespace App\Rules\UploadFile\ActiveInteractions;
 
 use App\Rules\UploadFile\ColumnTypeInterface;
+use App\Services\External\ExternalServiceUnavailableException;
 use App\Services\External\Protein\Uniprot;
 use Closure;
 
@@ -50,12 +51,19 @@ class ColumnTarget implements ColumnTypeInterface
         }
     }
 
+    /**
+     * @throws ExternalServiceUnavailableException when UniProt could not tell whether the accession exists
+     */
     public function exists_remotely(string $value): mixed
     {
         // UniProt looks up an accession or an isoform; it knows no entry for
         // a version (P08183.3) or a chain (P08183#PRO_0000093332) suffix.
         $accession = (string) preg_replace('/(\.\d+)?(-\d+)?(#PRO_\d+)?$/D', '$2', $value);
 
-        return (new Uniprot)->existsById($accession);
+        try {
+            return (new Uniprot)->existsById($accession);
+        } catch (ExternalServiceUnavailableException $exception) {
+            throw $exception->whileVerifying("Uniprot ID '{$value}'");
+        }
     }
 }

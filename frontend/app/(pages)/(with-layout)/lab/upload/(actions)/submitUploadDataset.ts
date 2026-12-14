@@ -4,7 +4,7 @@ import { postForm } from "@/lib/api/admin";
 import ApiResponse from "@/lib/api/response";
 
 export default async function submitUploadDataset(
-  _previousState: any,
+  _previousState: unknown,
   formData: FormData,
 ) {
   const payload = new FormData();

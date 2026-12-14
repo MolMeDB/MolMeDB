@@ -721,7 +721,7 @@ class LabUploadController extends Controller
             return app(PublicationReferenceResolver::class)->resolveOrCreatePublication($validated['publication_reference']);
         } catch (ExternalServiceUnavailableException $exception) {
             throw ValidationException::withMessages([
-                'publication_reference' => "{$exception->service} could not be reached, so the publication could not be verified. Please try again in a few minutes.",
+                'publication_reference' => str_replace('EuropePMC', 'Europe PMC', $exception->service).' could not be reached, so the publication could not be verified. Please try again in a few minutes.',
             ]);
         } catch (PublicationReferenceNotFoundException) {
             throw ValidationException::withMessages([

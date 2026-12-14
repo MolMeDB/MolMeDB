@@ -142,6 +142,18 @@ test('a DOI unknown to CrossRef is searched for in EuropePMC', function () {
         ->and($publication->identifier_source)->toBe(Sources::MED->value);
 });
 
+test('quotes in a DOI do not break the EuropePMC DOI query', function () {
+    Http::fake([
+        'https://crossref.test/*' => Http::response(['status' => 'error'], 404),
+        'https://europepmc.test/*' => Http::response(['hitCount' => 0, 'resultList' => ['result' => []]]),
+    ]);
+
+    expect(app(PublicationReferenceResolver::class)->referenceExists('10.5555/ab"c'))->toBeFalse();
+
+    Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://europepmc.test/search')
+        && $request['query'] === 'DOI:"10.5555/abc"');
+});
+
 test('a PubMed ID is looked up in EuropePMC', function () {
     $pmid = (string) random_int(10_000_000, 99_999_999);
     Http::fake(["https://europepmc.test/article/MED/{$pmid}*" => Http::response(europePmcArticle($pmid))]);

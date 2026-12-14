@@ -333,10 +333,10 @@ test('lab upload says Europe PMC or CrossRef could not be reached instead of tha
     expect(UploadQueue::query()->count())->toBe(0)
         ->and(Publication::query()->count())->toBe(0);
 })->with([
-    'PMID, timeout' => ['4001', fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out'), 'EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
-    'PMID, server error (503)' => ['4001', fn () => Http::response('Service unavailable', 503), 'EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'PMID, timeout' => ['4001', fn () => fn () => throw new ConnectionException('cURL error 28: Operation timed out'), 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'PMID, server error (503)' => ['4001', fn () => Http::response('Service unavailable', 503), 'Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
     'PMID, not found (404)' => ['4001', fn () => Http::response(['errMsg' => 'not found'], 404), 'Publication was not found in Europe PMC or CrossRef.'],
-    'DOI, server error (503)' => ['10.5555/outage', fn () => Http::response('Service unavailable', 503), 'CrossRef and EuropePMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
+    'DOI, server error (503)' => ['10.5555/outage', fn () => Http::response('Service unavailable', 503), 'CrossRef and Europe PMC could not be reached, so the publication could not be verified. Please try again in a few minutes.'],
 ]);
 
 test('lab upload my-uploads endpoint returns only authenticated user records', function () {

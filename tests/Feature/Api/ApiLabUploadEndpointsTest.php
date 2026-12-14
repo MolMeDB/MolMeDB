@@ -116,7 +116,7 @@ test('lab upload endpoint stores dataset and upload queue and can create publica
             'dataset_type' => Dataset::TYPE_PASSIVE,
             'method_id' => $method->id,
             'membrane_id' => $membrane->id,
-            'publication_pmid' => '4001',
+            'publication_reference' => '4001',
             'publication_lookup_provider' => 'europe_pmc',
             'publication_lookup_source' => 'MED',
             'turnstile_token' => 'test-token',
@@ -141,6 +141,122 @@ test('lab upload endpoint stores dataset and upload queue and can create publica
         ->and(UploadQueue::query()->count())->toBe(1)
         ->and(Publication::query()->where('identifier', '4001')->where('identifier_source', 'MED')->exists())->toBeTrue();
 });
+
+test('lab upload publication lookup offers publications without PMID by their DOI', function () {
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
+
+    Http::fake([
+        'https://europepmc.test/search*' => Http::response([
+            'hitCount' => 2,
+            'resultList' => [
+                'result' => [
+                    ['id' => 'PPR900001', 'source' => 'PPR', 'doi' => '10.26434/chemrxiv-2026-remote', 'title' => 'Remote membrane preprint'],
+                    ['id' => 'PPR900002', 'source' => 'PPR', 'title' => 'Membrane preprint without DOI'],
+                ],
+            ],
+        ], 200),
+    ]);
+    createApiPublication([
+        'citation' => 'Novak et al. Membrane preprint.',
+        'title' => 'Local membrane preprint',
+        'doi' => '10.26434/chemrxiv-2026-local',
+        'identifier' => null,
+        'identifier_source' => null,
+    ]);
+
+    $response = $this->actingAs(User::factory()->create())
+        ->getJson(apiRoutePath('api/lab/upload/publications/lookup').'?query=membrane')
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
+
+    expect($response->json('data.0'))->toMatchArray([
+        'reference' => '10.26434/chemrxiv-2026-local',
+        'pmid' => null,
+        'doi' => '10.26434/chemrxiv-2026-local',
+        'is_local' => true,
+    ])
+        ->and($response->json('data.1'))->toMatchArray([
+            'reference' => '10.26434/chemrxiv-2026-remote',
+            'pmid' => null,
+            'is_local' => false,
+        ]);
+});
+
+test('lab upload endpoint links a stored preprint picked by its DOI', function () {
+    config()->set('services.turnstile.enabled', false);
+    Storage::fake('public');
+    Http::fake();
+
+    $preprint = createApiPublication([
+        'doi' => '10.26434/chemrxiv-2026-abcde',
+        'identifier' => null,
+        'identifier_source' => null,
+    ]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_reference' => 'https://doi.org/10.26434/ChemRxiv-2026-ABCDE',
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json'])
+        ->assertCreated()
+        ->assertJsonPath('data.publication_id', $preprint->id);
+
+    expect(Dataset::query()->first()->publications->pluck('id')->all())->toBe([$preprint->id])
+        ->and(UploadQueue::query()->first()->logs->first()->payload['publication_reference'] ?? null)->toBe('10.26434/ChemRxiv-2026-ABCDE');
+    Http::assertNothingSent();
+});
+
+test('lab upload endpoint still accepts the PMID field of forms opened before DOI support', function () {
+    config()->set('services.turnstile.enabled', false);
+    Storage::fake('public');
+    Http::fake();
+
+    $publication = createApiPublication(['identifier' => '4002', 'identifier_source' => 'MED']);
+
+    $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_pmid' => '4002',
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json'])
+        ->assertCreated()
+        ->assertJsonPath('data.publication_id', $publication->id);
+});
+
+test('lab upload endpoint rejects a reference that is neither a PMID nor a DOI or that nobody knows', function (string $reference) {
+    config()->set('services.turnstile.enabled', false);
+    config()->set('services.europe_pmc.endpoint', 'https://europepmc.test');
+    config()->set('services.crossref.endpoint', 'https://crossref.test');
+    Storage::fake('public');
+    Http::fake([
+        'https://crossref.test/*' => Http::response(['status' => 'error'], 404),
+        'https://europepmc.test/*' => Http::response(['hitCount' => 0, 'resultList' => ['result' => []]]),
+    ]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(apiRoutePath('api/lab/upload'), [
+            'dataset_type' => Dataset::TYPE_PASSIVE,
+            'method_id' => createApiMethod()->id,
+            'membrane_id' => createApiMembrane()->id,
+            'publication_reference' => $reference,
+            'turnstile_token' => 'test-token',
+            'file' => UploadedFile::fake()->create('interactions.csv', 100, 'text/csv'),
+        ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('publication_reference');
+
+    expect(Dataset::query()->count())->toBe(0);
+})->with([
+    'free text' => ['membrane paper'],
+    'unknown DOI' => ['10.5555/unknown-preprint'],
+]);
 
 test('lab upload my-uploads endpoint returns only authenticated user records', function () {
     config()->set('services.turnstile.enabled', false);

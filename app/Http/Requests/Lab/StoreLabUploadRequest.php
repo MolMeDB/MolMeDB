@@ -5,9 +5,11 @@ namespace App\Http\Requests\Lab;
 use App\Models\Dataset;
 use App\Rules\FileDatasetUniqueByHash;
 use App\Rules\TurnstileToken;
+use App\Services\PublicationReferenceResolver;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use Modules\References\EuropePMC\Enums\Sources;
 
 class StoreLabUploadRequest extends FormRequest
 {
@@ -34,9 +36,10 @@ class StoreLabUploadRequest extends FormRequest
             'comment' => ['nullable', 'string', 'max:1000'],
             'method_id' => ['required_if:dataset_type,'.Dataset::TYPE_PASSIVE, 'nullable', 'integer', 'exists:methods,id'],
             'membrane_id' => ['required_if:dataset_type,'.Dataset::TYPE_PASSIVE, 'nullable', 'integer', 'exists:membranes,id'],
-            'publication_pmid' => ['required', 'string', 'max:50', 'regex:/^\d+$/'],
+            // A PubMed ID, or a DOI for publications without one (preprints).
+            'publication_reference' => ['required', 'string', 'max:128', 'regex:/^(\d+|10\.\d{4,9}\/\S+)$/'],
             'publication_lookup_provider' => ['nullable', 'string', Rule::in(['europe_pmc'])],
-            'publication_lookup_source' => ['nullable', 'string', Rule::in(['MED'])],
+            'publication_lookup_source' => ['nullable', 'string', Rule::enum(Sources::class)],
             'turnstile_token' => ['required', 'string', new TurnstileToken($this->ip())],
             'file' => [
                 'required',
@@ -48,12 +51,27 @@ class StoreLabUploadRequest extends FormRequest
         ];
     }
 
+    /**
+     * The reference is accepted as a DOI link too; a form opened before the
+     * DOI support sends it as publication_pmid.
+     */
+    protected function prepareForValidation(): void
+    {
+        $reference = $this->input('publication_reference', $this->input('publication_pmid'));
+
+        if (is_string($reference)) {
+            $this->merge([
+                'publication_reference' => app(PublicationReferenceResolver::class)->normalizeReference($reference),
+            ]);
+        }
+    }
+
     public function after(): array
     {
         return [
             function (Validator $validator): void {
-                if (! $this->filled('publication_pmid')) {
-                    $validator->errors()->add('publication_pmid', 'Select publication from Europe PMC list.');
+                if (! $this->filled('publication_reference')) {
+                    $validator->errors()->add('publication_reference', 'Select publication from the list.');
                 }
             },
         ];

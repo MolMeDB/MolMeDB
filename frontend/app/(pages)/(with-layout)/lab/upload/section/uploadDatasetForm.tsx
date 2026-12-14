@@ -158,7 +158,7 @@ export default function UploadDatasetForm(props: {
   const methodLabel = (option: SelectOption): string =>
     `${option.abbreviation ?? ""} - ${option.name ?? ""}`;
   const publicationLabel = (option: PublicationLookupOption): string =>
-    `PMID ${option.pmid} - ${option.citation ?? option.title ?? "Untitled"}`;
+    `${option.pmid ? `PMID ${option.pmid}` : `DOI ${option.reference}`} - ${option.citation ?? option.title ?? "Untitled"}`;
 
   const handle401 = useHandle401();
   const canShowUploadForm = isAuthenticated;
@@ -244,7 +244,7 @@ export default function UploadDatasetForm(props: {
           if (
             selectedPublication &&
             !loadedOptions.some(
-              (option) => option.pmid === selectedPublication.pmid,
+              (option) => option.reference === selectedPublication.reference,
             )
           ) {
             setPublicationOptions([selectedPublication, ...loadedOptions]);
@@ -744,8 +744,8 @@ export default function UploadDatasetForm(props: {
         <div className="flex flex-col gap-3">
           <Autocomplete
             label="Secondary reference"
-            placeholder="Type PMID, title or citation..."
-            selectedKey={selectedPublication?.pmid ?? null}
+            placeholder="Type PMID, DOI, title or citation..."
+            selectedKey={selectedPublication?.reference ?? null}
             inputValue={publicationQuery}
             onInputChange={(value) => {
               if (
@@ -758,7 +758,7 @@ export default function UploadDatasetForm(props: {
             }}
             onSelectionChange={(key) => {
               const selected = publicationOptions.find(
-                (option) => option.pmid === String(key),
+                (option) => option.reference === String(key),
               );
               setSelectedPublication(selected ?? null);
               setPublicationQuery(selected ? publicationLabel(selected) : "");
@@ -766,11 +766,11 @@ export default function UploadDatasetForm(props: {
             isLoading={isPublicationLoading}
             items={publicationOptions}
             isRequired
-            description="Start typing (min. 3 characters). We store PMID and create publication on upload when missing."
+            description="Start typing (min. 3 characters). Publications without PMID, such as preprints, are found by DOI. We create the publication on upload when missing."
           >
             {(option) => (
               <AutocompleteItem
-                key={option.pmid}
+                key={option.reference}
                 textValue={publicationLabel(option)}
               >
                 {publicationLabel(option)}
@@ -779,8 +779,8 @@ export default function UploadDatasetForm(props: {
           </Autocomplete>
           <input
             type="hidden"
-            name="publication_pmid"
-            value={selectedPublication?.pmid ?? ""}
+            name="publication_reference"
+            value={selectedPublication?.reference ?? ""}
           />
           <input
             type="hidden"
@@ -790,7 +790,7 @@ export default function UploadDatasetForm(props: {
           <input
             type="hidden"
             name="publication_lookup_source"
-            value={selectedPublication?.identifier_source ?? "MED"}
+            value={selectedPublication?.identifier_source ?? ""}
           />
         </div>
 

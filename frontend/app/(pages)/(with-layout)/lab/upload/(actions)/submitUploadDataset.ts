@@ -14,7 +14,7 @@ export default async function submitUploadDataset(
     "comment",
     "membrane_id",
     "method_id",
-    "publication_pmid",
+    "publication_reference",
     "publication_lookup_provider",
     "publication_lookup_source",
     "turnstile_token",

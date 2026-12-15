@@ -7,7 +7,7 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.6.0] - 2026-12-14
+## [1.6.0] - 2026-12-15
 
 ### Added
 

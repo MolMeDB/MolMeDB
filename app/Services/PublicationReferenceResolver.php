@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PublicationReferenceNotFoundException;
 use App\Models\Author;
 use App\Models\Publication;
 use App\Services\External\ExternalServiceUnavailableException;
@@ -10,7 +11,6 @@ use Modules\References\CrossRef\CrossRef;
 use Modules\References\EuropePMC\Enums\Sources;
 use Modules\References\EuropePMC\EuropePMC;
 use Modules\References\Models\Record;
-use RuntimeException;
 use Throwable;
 
 class PublicationReferenceResolver
@@ -76,7 +76,7 @@ class PublicationReferenceResolver
     {
         $reference = $this->normalizeReference($reference);
         if ($reference === '') {
-            throw new RuntimeException('Publication reference is empty.');
+            throw new PublicationReferenceNotFoundException('Publication reference is empty.');
         }
 
         $publication = $this->findPublicationByReference($reference);
@@ -91,7 +91,7 @@ class PublicationReferenceResolver
         }
 
         if (! $referenceRecord) {
-            throw new RuntimeException("Unable to resolve publication reference '{$reference}'.");
+            throw new PublicationReferenceNotFoundException("Unable to resolve publication reference '{$reference}'.");
         }
 
         $publication = $this->findPublicationByRecord($referenceRecord);
@@ -223,7 +223,7 @@ class PublicationReferenceResolver
     private function searchEuropePmcRecordByDoi(string $doi): ?Record
     {
         try {
-            $result = (new EuropePMC)->searchOrThrow('DOI:"'.$doi.'"', pageSize: 1);
+            $result = (new EuropePMC)->searchOrThrow('DOI:"'.str_replace('"', '', $doi).'"', pageSize: 1);
         } catch (ExternalServiceUnavailableException $exception) {
             throw $exception;
         } catch (Throwable) {
@@ -262,14 +262,11 @@ class PublicationReferenceResolver
 
         if (is_array($record->authors)) {
             foreach ($record->authors as $author) {
-                $authorModel = Author::firstOrCreate([
-                    'first_name' => $author->firstName,
-                    'last_name' => $author->lastName,
-                    'full_name' => $author->fullName,
-                    'affiliation' => $author->affiliations && count($author->affiliations) > 0 ? $author->affiliations[0] : null,
-                ]);
+                $authorModel = Author::firstOrCreateFromReference($author);
 
-                $publication->authors()->syncWithoutDetaching([$authorModel->id]);
+                if ($authorModel) {
+                    $publication->authors()->syncWithoutDetaching([$authorModel->id]);
+                }
             }
         }
 

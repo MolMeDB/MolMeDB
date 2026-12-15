@@ -6,7 +6,6 @@ use App\Models\Author;
 use App\Services\External\ExternalServiceUnavailableException;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Isolatable;
-use Illuminate\Support\Str;
 use Modules\References\EuropePMC\Enums\Sources;
 
 class ValidatePublications extends Command implements Isolatable
@@ -80,19 +79,11 @@ class ValidatePublications extends Command implements Isolatable
                 $publication->authors()->detach();
 
                 foreach ($record->authors as $author) {
-                    if (! $author->firstName || ! $author->lastName) {
-                        continue;
+                    $authorModel = Author::firstOrCreateFromReference($author);
+
+                    if ($authorModel) {
+                        $publication->authors()->syncWithoutDetaching([$authorModel->id]);
                     }
-
-                    // Add author if not exists
-                    $authorModel = Author::firstOrCreate([
-                        'first_name' => $author->firstName,
-                        'last_name' => $author->lastName,
-                        'full_name' => $author->fullName,
-                        'affiliation' => $author->affiliations && count($author->affiliations) ? Str::limit($author->affiliations[0], 500) : null,
-                    ]);
-
-                    $publication->authors()->syncWithoutDetaching($authorModel->id);
                 }
 
                 $this->info('## Publication validated!');

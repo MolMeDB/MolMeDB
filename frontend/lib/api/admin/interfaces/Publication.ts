@@ -40,11 +40,14 @@ export interface IPublicationAuthor {
 
 export type PublicationLookupOption = {
   provider: "europe_pmc";
-  pmid: string;
-  identifier_source?: string;
-  citation?: string;
-  title?: string;
-  journal?: string;
-  year?: number | string;
+  /** PubMed ID, or DOI for publications without one (preprints). */
+  reference: string;
+  pmid?: string | null;
+  doi?: string | null;
+  identifier_source?: string | null;
+  citation?: string | null;
+  title?: string | null;
+  journal?: string | null;
+  year?: number | string | null;
   is_local?: boolean;
 };

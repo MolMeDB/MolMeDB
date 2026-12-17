@@ -7,6 +7,20 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] - 2026-12-17
+
+### Security
+
+- Dependencies with known vulnerabilities of high severity were updated:
+  symfony/http-foundation, symfony/http-kernel, symfony/mime,
+  symfony/serializer and symfony/html-sanitizer 8.1.12 → 8.1.15
+  (CVE-2026-149603, CVE-2026-149604, CVE-2026-149605, CVE-2026-149606,
+  CVE-2026-149609, CVE-2026-149611, CVE-2026-149613, CVE-2026-149614,
+  CVE-2026-149617, CVE-2026-149628, CVE-2026-151725, CVE-2026-151726,
+  CVE-2026-151736) and guzzlehttp/guzzle 7.17.5 → 7.19.1 with
+  guzzlehttp/psr7 2.13.7 → 2.13.8 (PKSA-m2sm-vwsc-j9wy: a Proxy request
+  header was used as the HTTP proxy on CLI application servers).
+
 ## [1.6.0] - 2026-12-15
 
 ### Added
@@ -344,6 +358,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.0...v1.5.1

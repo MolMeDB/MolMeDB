@@ -2,7 +2,7 @@
 
 # The patch version is pinned: an image built today and one built next month
 # must not differ in the PHP they ship. Raise it deliberately.
-ARG PHP_VERSION=8.4.27
+ARG PHP_VERSION=8.4.29
 
 # Use the official PHP image as a base image
 FROM php:${PHP_VERSION}-fpm AS builder

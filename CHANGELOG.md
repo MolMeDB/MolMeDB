@@ -7,6 +7,17 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] - 2026-12-18
+
+### Security
+
+- The backend image is built on PHP 8.4.29 instead of 8.4.27. It brings the
+  security releases of 2026-11-19 (8.4.28, among others CVE-2026-115560:
+  session upload progress leading to unserializing attacker data, and
+  CVE-2026-129289: FastCGI request smuggling in PHP-FPM) and of 2026-12-17
+  (8.4.29, among others CVE-2026-128988, CVE-2026-150185 and
+  CVE-2026-150690).
+
 ## [1.6.1] - 2026-12-17
 
 ### Security
@@ -358,6 +369,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.1...v1.5.2

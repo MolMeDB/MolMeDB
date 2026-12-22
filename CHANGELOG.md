@@ -7,6 +7,17 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.3] - 2026-12-22
+
+### Security
+
+- phpseclib/phpseclib, a dependency with known vulnerabilities, was updated
+  3.0.59 → 3.0.60. It fixes one advisory of critical severity
+  (PKSA-t1r1-s83d-4yzr: a certificate fetched through the AIA extension was
+  added to the trusted authorities), four of high severity
+  (PKSA-n28x-2d63-y9w8, PKSA-ymsc-rvsc-2znz, PKSA-wjtf-vg87-7581 and
+  PKSA-snpr-wbmx-3qps) and several less severe ones.
+
 ## [1.6.2] - 2026-12-18
 
 ### Security
@@ -369,6 +380,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.3]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/MolMeDB/MolMeDB/compare/v1.5.2...v1.6.0

@@ -7,6 +7,17 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.4] - 2026-12-25
+
+### Security
+
+- Dependencies with known vulnerabilities were updated:
+  openspout/openspout 4.33.0 → 4.33.1 (PKSA-fzw3-cjhk-3239 /
+  GHSA-84qc-g7hh-cwgg, high severity: the XLSX and ODS readers could be made
+  to exhaust memory) and kirschbaum-development/eloquent-power-joins
+  4.3.6 → 4.4.1 (PKSA-tkkk-wfhx-zrgy / GHSA-x2qr-f49m-x39g, high severity:
+  SQL injection through the operator, aggregation and sort column arguments).
+
 ## [1.6.3] - 2026-12-22
 
 ### Security

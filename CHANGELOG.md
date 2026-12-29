@@ -7,6 +7,21 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.5] - 2026-12-29
+
+### Security
+
+- Dependencies with known vulnerabilities were updated:
+  livewire/livewire 4.4.9 → 4.4.14 (PKSA-knp3-g5f8-1pwv /
+  GHSA-cj62-77f8-5j8p, critical severity: remote code execution through
+  paginated components), egulias/email-validator 4.0.5 → 4.0.7
+  (PKSA-q5t3-8g8c-p7t9 / GHSA-gqww-hx7q-rvqm and PKSA-vkg8-98zx-4wms /
+  GHSA-8fc8-4g95-gg3h, high severity: SMTP command injection through an
+  unfolded CRLF and quadratic CPU use on long Unicode domain labels) and
+  nette/php-generator 4.2.4 → 4.2.6 (PKSA-x6zg-wxpr-hcw1 /
+  GHSA-gf66-crvh-w4mc, high severity: untrusted input could be printed as
+  code).
+
 ## [1.6.4] - 2026-12-25
 
 ### Security
@@ -391,6 +406,8 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.5]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.4...v1.6.5
+[1.6.4]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.0...v1.6.1

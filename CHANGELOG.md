@@ -7,6 +7,18 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.6] - 2026-12-30
+
+### Security
+
+- Dependencies with known vulnerabilities were updated:
+  nette/php-generator 4.2.6 → 4.2.7 (PKSA-x6zg-wxpr-hcw1 /
+  GHSA-gf66-crvh-w4mc, high severity: untrusted input could be printed as
+  code; the fix in 4.2.6 was incomplete and the advisory now covers every
+  version before 4.2.7) and, with it, nette/utils 4.1.6 → 4.1.7
+  (PKSA-n1cr-865k-z8y6 / GHSA-hccp-p4jh-xqp3, low severity: quadratic CPU
+  use in Strings::toAscii() and webalize()).
+
 ## [1.6.5] - 2026-12-29
 
 ### Security
@@ -406,6 +418,7 @@ The first tagged release (#15).
   administration resources, upload queue ownership, downloads, prediction
   tokens, push subscriptions, external service clients and roles.
 
+[1.6.6]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.5...v1.6.6
 [1.6.5]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/MolMeDB/MolMeDB/compare/v1.6.2...v1.6.3

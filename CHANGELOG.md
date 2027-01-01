@@ -7,6 +7,15 @@ has no section, and puts the section at the top of the GitHub release.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.7] - 2027-01-01
+
+### Security
+
+- Dependencies with known vulnerabilities were updated:
+  js-yaml 4.3.2 → 4.3.3 in the frontend's development tools
+  (GHSA-2xrw-5p2q-h55j, high severity: a crafted YAML document could
+  consume resources without limit).
+
 ## [1.6.6] - 2026-12-30
 
 ### Security
